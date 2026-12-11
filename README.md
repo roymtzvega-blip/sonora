@@ -1,0 +1,73 @@
+# Sonora
+
+Reproductor de música para PC y Android, con y sin conexión, letras sincronizadas y modo karaoke.
+Una sola base de código: aplicación web instalable (PWA), sin dependencias.
+
+## Ejecutar en local
+
+```
+node server.js
+```
+
+Abrir http://localhost:5180. En Chrome o Edge, el icono «Instalar» de la barra de direcciones la instala como app de escritorio.
+
+## Qué incluye
+
+- **Fuentes de música intercambiables** (`js/fuentes.js`): Audius (millones de pistas independientes), archivos importados
+  y un **servidor personal** compatible con Subsonic (Navidrome, Gonic, Airsonic, Ampache). Se conecta en Ajustes;
+  sus canciones aparecen primero en Buscar y en Inicio. La contraseña no se guarda, sólo un token.
+- **YouTube** (`js/youtube.js`): reproductor oficial incrustado, con el video visible mientras suena (sobre la portada
+  en la pantalla de reproducción o en una esquina). Un enlace de YouTube pegado en Buscar se reproduce sin configurar nada;
+  con una clave gratuita de YouTube Data API v3 (Ajustes → «Activar la búsqueda en YouTube») aparecen los resultados
+  en Buscar y «Lo más visto en YouTube» en Inicio. Las búsquedas se recuerdan 24 horas para cuidar la cuota.
+  Letras sincronizadas y karaoke funcionan igual; los títulos se limpian («Official Video», «VEVO», «- Topic»).
+- **Letras**: LRCLIB (letras sincronizadas por línea y, cuando existen, por palabra). Se guardan en caché.
+- **Karaoke**: pantalla completa con relleno progresivo de cada línea, cuenta regresiva en los silencios,
+  tres tamaños de texto y «Quitar voz» (cancelación del canal central conservando los graves).
+- **Sin conexión**: descarga de canciones (audio, portada y letra en IndexedDB), importación de archivos
+  propios (MP3, M4A, FLAC, OGG, WAV, con lectura de etiquetas ID3, portada y letra incrustadas)
+  y trabajador de servicio que abre la app sin red.
+- **Biblioteca**: Me gusta, listas propias, descargas, música del equipo y recientes. Retoma la sesión al volver.
+- **Accesibilidad**: navegación completa por teclado (`?` muestra los atajos), etiquetas para lectores de pantalla,
+  anuncios de cambio de canción, diálogos nativos con foco atrapado, tema claro/oscuro, alto contraste,
+  animaciones reducidas y cuatro tamaños de letra.
+- **Controles del sistema**: pantalla de bloqueo de Android, teclas multimedia y auriculares (Media Session).
+
+## Archivos
+
+| Archivo | Función |
+|---|---|
+| `index.html` | Estructura, iconos, reproductor, pantalla de reproducción y karaoke |
+| `css/app.css` | Sistema visual y diseño adaptable (escritorio y móvil) |
+| `js/app.js` | Vistas, navegación, letras, karaoke, descargas, importación, atajos |
+| `js/player.js` | Cola, aleatorio, repetición, reducción de voz, Media Session |
+| `js/fuentes.js` | Registro de fuentes: cada una aporta búsqueda y audio con la misma forma de pista |
+| `js/subsonic.js`, `js/md5.js` | Fuente de servidor personal (protocolo Subsonic con token) |
+| `js/youtube.js` | Fuente YouTube: búsqueda con clave, enlaces por oEmbed y motor del reproductor incrustado |
+| `js/api.js` | Catálogo de Audius y réplicas de portadas |
+| `js/lyrics.js` | Búsqueda y lectura de letras LRC |
+| `js/tags.js` | Etiquetas ID3 de archivos importados |
+| `js/db.js`, `js/store.js` | IndexedDB y estado del usuario |
+| `sw.js` | Funcionamiento sin conexión |
+
+## Límites conocidos
+
+- El catálogo es de artistas independientes. La música de las grandes disqueras exige licencias
+  comerciales (como las de Spotify o Apple Music); no hay API pública que la permita transmitir.
+  Para escuchar esa música se puede importar desde archivos propios.
+- No todas las canciones tienen letra en LRCLIB; las versiones y remezclas a veces no coinciden.
+- «Quitar voz» depende de la mezcla: funciona mejor con voces centradas en estéreo.
+- YouTube: sin descargas ni «Quitar voz» (el audio del reproductor incrustado no puede procesarse), con sus anuncios,
+  y en el teléfono no suena con la pantalla apagada ni en segundo plano. Unas 100 búsquedas nuevas al día por clave.
+  Algunos videos no permiten reproducirse fuera de YouTube; Sonora los salta con un aviso.
+
+## Agregar una fuente
+
+En `js/fuentes.js`, `registrar({ id, nombre, descargable, video, activa, buscar, urlAudio, alAzar })`.
+Las pistas deben llevar `source` igual al `id` de su fuente. Para un servidor en internet, debe usar HTTPS
+y permitir solicitudes desde el navegador (CORS).
+
+## Siguientes pasos
+
+1. Publicar en un dominio con HTTPS (necesario para instalar en Android).
+2. Empaquetar para tiendas: Android con Capacitor (APK/AAB para Google Play) y Windows con Tauri o Electron.
