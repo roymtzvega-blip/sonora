@@ -67,7 +67,18 @@ En `js/fuentes.js`, `registrar({ id, nombre, descargable, video, activa, buscar,
 Las pistas deben llevar `source` igual al `id` de su fuente. Para un servidor en internet, debe usar HTTPS
 y permitir solicitudes desde el navegador (CORS).
 
+## Publicación
+
+Publicada con GitHub Pages en **https://roymtzvega-blip.github.io/sonora/** (HTTPS). Cada `git push` a `main`
+actualiza el sitio en uno o dos minutos; al publicar cambios, suba `VERSION` en `sw.js` para renovar la caché.
+
+- **Android**: abrir la dirección en Chrome → menú ⋮ → «Instalar app» (o «Agregar a la pantalla principal»).
+- **Windows**: abrir la dirección en Chrome o Edge → icono de instalar en la barra de direcciones.
+- **Clave de YouTube**: en la consola de Google, restrinja la clave a «Sitios web» con
+  `https://roymtzvega-blip.github.io/*` (y `http://localhost:5180/*` si la usa en local).
+- Los datos (Me gusta, listas, descargas, claves) viven en cada dispositivo; no se sincronizan entre ellos.
+
 ## Siguientes pasos
 
-1. Publicar en un dominio con HTTPS (necesario para instalar en Android).
-2. Empaquetar para tiendas: Android con Capacitor (APK/AAB para Google Play) y Windows con Tauri o Electron.
+1. Empaquetar para tiendas si se desea: Android con Capacitor (APK/AAB) y Windows con Tauri o Electron.
+2. Radio en vivo (directorio abierto de estaciones).
