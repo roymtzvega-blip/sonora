@@ -567,7 +567,7 @@ player.addEventListener('time', () => guardarSesion());
 addEventListener('pagehide', () => guardarSesion(true));
 document.addEventListener('visibilitychange', () => { if (document.hidden) guardarSesion(true); });
 
-async function restaurarSesion() {
+async function restaurarSesion(soloCola = false) {
   try {
     const s = await kv.get('session');
     if (!s?.q?.length) return;
@@ -578,7 +578,7 @@ async function restaurarSesion() {
     player.context = s.context || '';
     player.shuffle = !!s.shuffle;
     player.repeat = s.repeat || 'off';
-    await player.cargar(false, s.time > 0 ? s.time : 0);
+    if (!soloCola) await player.cargar(false, s.time > 0 ? s.time : 0);
     syncMode();
   } catch { /* sin sesión previa */ } finally { restaurando = false; }
 }
@@ -1296,6 +1296,35 @@ function syncConexion(cambio) {
 addEventListener('online', () => syncConexion(true));
 addEventListener('offline', () => syncConexion(true));
 
+/* ---------- Recibir desde el menú Compartir del sistema ---------- */
+// El manifiesto declara share_target: el sistema abre la app con ?titulo, ?texto y ?enlace.
+// Android suele enviar el enlace dentro del texto. Los parámetros se retiran de la dirección
+// para que una recarga no repita la acción.
+function recibirCompartido() {
+  const p = new URLSearchParams(location.search);
+  const partes = ['enlace', 'texto', 'titulo'].map((k) => (p.get(k) || '').trim()).filter(Boolean);
+  if (!partes.length) return null;
+  const id = partes.map(youtube.idDeEnlace).find(Boolean) || null;
+  const limpio = partes.map((x) => x.replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').trim()).find(Boolean) || '';
+  const q = id ? 'https://youtu.be/' + id : limpio.slice(0, 120);
+  history.replaceState(null, '', location.pathname + '#/buscar' + (q ? '?q=' + encodeURIComponent(q) : ''));
+  return { id, q };
+}
+
+async function reproducirCompartido({ id, q }) {
+  if (!id) {
+    if (!q) aviso('Ese enlace no corresponde a una canción. Comparte un video de YouTube.');
+    return;
+  }
+  if (!navigator.onLine) { aviso('Sin conexión: los videos de YouTube necesitan internet.'); return; }
+  try {
+    const t = await youtube.desdeEnlace(q);
+    const habia = !!player.current;
+    player.playNext(t); // conserva la cola anterior y entra a continuación
+    if (habia) player.next(true);
+  } catch (e) { aviso(e.message); }
+}
+
 /* ---------- Arranque ---------- */
 async function iniciar() {
   await store.init();
@@ -1310,9 +1339,12 @@ async function iniciar() {
   syncState();
   syncConexion(false);
   pintarLetra();
+  const compartido = recibirCompartido();
   addEventListener('hashchange', enrutar);
   enrutar();
-  restaurarSesion();
+  const conVideo = !!compartido?.id && navigator.onLine;
+  const sesion = restaurarSesion(conVideo);
+  if (compartido) sesion.then(() => reproducirCompartido(compartido));
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 iniciar();

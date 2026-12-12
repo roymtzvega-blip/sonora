@@ -21,6 +21,8 @@ Abrir http://localhost:5180. En Chrome o Edge, el icono «Instalar» de la barra
   con una clave gratuita de YouTube Data API v3 (Ajustes → «Activar la búsqueda en YouTube») aparecen los resultados
   en Buscar y «Lo más visto en YouTube» en Inicio. Las búsquedas se recuerdan 24 horas para cuidar la cuota.
   Letras sincronizadas y karaoke funcionan igual; los títulos se limpian («Official Video», «VEVO», «- Topic»).
+- **Compartir hacia Sonora** (`share_target` en el manifiesto): con la app instalada en Android, «Compartir» en YouTube
+  ofrece Sonora y la canción empieza a sonar. Si se comparte texto sin enlace de YouTube, se busca ese texto.
 - **Letras**: LRCLIB (letras sincronizadas por línea y, cuando existen, por palabra). Se guardan en caché.
 - **Karaoke**: pantalla completa con relleno progresivo de cada línea, cuenta regresiva en los silencios,
   tres tamaños de texto y «Quitar voz» (cancelación del canal central conservando los graves).

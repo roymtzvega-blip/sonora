@@ -1,5 +1,5 @@
 // Trabajador de servicio: la app abre sin conexión y las portadas vistas quedan en caché.
-const VERSION = 'sonora-v4';
+const VERSION = 'sonora-v5';
 const PORTADAS = 'sonora-portadas-v1';
 const BASE = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
@@ -35,10 +35,10 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       fetch(req)
         .then((r) => {
-          if (r.ok) caches.open(VERSION).then((c) => c.put(req, r.clone()));
+          if (r.ok && !url.search) caches.open(VERSION).then((c) => c.put(req, r.clone()));
           return r;
         })
-        .catch(() => caches.match(req).then((r) => r || caches.match('index.html'))),
+        .catch(() => caches.match(req, { ignoreSearch: req.mode === 'navigate' }).then((r) => r || caches.match('index.html'))),
     );
     return;
   }
