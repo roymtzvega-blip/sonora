@@ -544,7 +544,7 @@ async function vBiblioteca(tok, tab = 'canciones') {
       `<button class="btn ghost" data-action="download-all" data-list="{k}">${icon('download')}Descargar todo</button>`);
   } else if (tab === 'listas') {
     const pls = store.state.playlists;
-    html += `<div class="lib-tools"><button class="btn primary" data-action="new-playlist">${icon('plus')}Nueva lista</button><button class="btn ghost" data-action="import-list">${icon('upload')}Importar de Spotify o Deezer</button></div>`;
+    html += `<div class="lib-tools"><button class="btn primary" data-action="new-playlist">${icon('plus')}Nueva lista</button><button class="btn ghost" data-action="import-list">${icon('upload')}Importar de Spotify o Deezer</button><button class="btn ghost" data-action="offlinetune">${icon('upload')}Traer de OfflineTune</button></div>`;
     html += pls.length ? `<ul class="pl-grid">${pls.map((p) => linkCard(`#/mi-lista/${p.id}`, mosaico(p.tracks), p.name, `${p.tracks.length} canciones`)).join('')}</ul>`
       : empty('library', 'Crea tu primera lista', 'Reúne tus canciones favoritas para cada momento.');
   } else if (tab === 'descargas') {
@@ -1357,7 +1357,7 @@ player.addEventListener('resuelta', ({ detail: { de, a } }) => {
 async function importarLista() {
   const r = await dialogo(`<form method="dialog" data-form="lista"><h2>Importar listas</h2>
     <p class="note-sm"><strong>Spotify:</strong> entre a exportify.net, exporte su lista y elija aquí el archivo CSV o ZIP. <strong>Deezer:</strong> pegue el enlace de una lista pública.</p>
-    <div class="field"><label for="imp-file">Archivo CSV, ZIP o TXT</label><input id="imp-file" type="file" accept=".csv,.zip,.txt,text/csv,text/plain,application/zip" multiple></div>
+    <div class="field"><label for="imp-file">Archivo CSV, ZIP, M3U o TXT</label><input id="imp-file" type="file" accept=".csv,.zip,.txt,.m3u,.m3u8,text/csv,text/plain,application/zip" multiple></div>
     <div class="field"><label for="imp-txt">Enlace de Deezer o texto, una canción por línea</label><textarea id="imp-txt" rows="5" spellcheck="false" placeholder="Artista - Título"></textarea></div>
     <p class="note-sm">Se importan los nombres, no el audio. Al reproducir cada canción, Sonora la busca en su música guardada, su servidor, Audius y, si activó la clave, YouTube.</p>
     <div class="actions"><button class="btn ghost" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" value="ok">Importar</button></div></form>`);
@@ -1380,6 +1380,39 @@ async function importarLista() {
   } catch (e) { aviso(e.message); }
 }
 
+async function traerOfflineTune() {
+  const r = await dialogo(`<form method="dialog" data-form="offlinetune"><h2>Traer de OfflineTune</h2>
+    <p class="note-sm">En OfflineTune, abra Ajustes y exporte la copia de seguridad. Después elija aquí lo que desee traer; puede usar uno o varios campos.</p>
+    <div class="field"><label for="ot-copia">Copia de seguridad y listas M3U</label><input id="ot-copia" type="file" multiple></div>
+    <div class="field"><label for="ot-audio">Archivos de música</label><input id="ot-audio" type="file" accept="audio/*,.mp3,.m4a,.flac,.ogg,.wav,.opus" multiple></div>
+    ${'webkitdirectory' in HTMLInputElement.prototype ? '<div class="field"><label for="ot-carpeta">O la carpeta de música completa</label><input id="ot-carpeta" type="file" webkitdirectory></div>' : ''}
+    <p class="note-sm">Los archivos de música se guardan en Sonora y suenan sin conexión. Las canciones de las listas que no traiga como archivo se reproducen en línea.</p>
+    <div class="actions"><button class="btn ghost" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" value="ok">Traer</button></div></form>`);
+  if (r !== 'ok') return;
+  const copias = [...$('#ot-copia').files], musica = [...$('#ot-audio').files, ...($('#ot-carpeta')?.files || [])];
+  if (!copias.length && !musica.length) return aviso('Elija al menos un archivo.');
+  try {
+    const listas = [], favoritas = [];
+    for (const f of copias) {
+      if (f.size > 60 * 1048576) throw new Error(`«${f.name}» es demasiado grande para ser una copia de seguridad.`);
+      const copia = /\.(m3u8?|zip|csv)$/i.test(f.name) ? null : importador.leerRespaldo(await f.text());
+      if (copia) {
+        listas.push(...copia.listas);
+        favoritas.push(...copia.favoritas);
+        if (copia.canciones.length) listas.push({ nombre: 'Biblioteca de OfflineTune', pistas: copia.canciones });
+      } else if (/\.(m3u8?|zip|csv)$/i.test(f.name)) listas.push(...await importador.desdeArchivo(f));
+      else throw new Error(`«${f.name}» no es una copia de seguridad que Sonora reconozca.`);
+    }
+    if (copias.length && !listas.length && !favoritas.length) throw new Error('No se encontraron canciones en la copia de seguridad.');
+    const n = musica.length ? await importar(musica, true) : 0;
+    for (const l of [...listas].reverse()) store.importarLista(l.nombre, l.pistas);
+    const g = favoritas.length ? store.importarMeGusta(favoritas) : 0;
+    aviso(`Traído de OfflineTune: ${n} ${n === 1 ? 'archivo' : 'archivos'} de música, ${listas.length} ${listas.length === 1 ? 'lista' : 'listas'} y ${g} ${g === 1 ? 'favorita' : 'favoritas'}.`);
+    const destino = listas.length ? '#/biblioteca/listas' : n ? '#/biblioteca/equipo' : location.hash;
+    if (location.hash === destino) enrutar(); else location.hash = destino;
+  } catch (e) { aviso(e.message); }
+}
+
 const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h.toString(36); };
 const duracionDe = (f) => new Promise((res) => {
   const a = new Audio();
@@ -1391,11 +1424,11 @@ const duracionDe = (f) => new Promise((res) => {
   setTimeout(() => fin(0), 5000);
   a.src = u;
 });
-async function importar(files) {
+async function importar(files, quedarse = false) {
   let n = 0;
   aviso('Importando…');
   for (const f of files) {
-    if (!f.type.startsWith('audio') && !/\.(mp3|m4a|aac|flac|ogg|oga|opus|wav)$/i.test(f.name)) continue;
+    if (!f.type.startsWith('audio') && !/\.(mp3|m4a|aac|flac|ogg|oga|opus|wav|weba)$/i.test(f.name)) continue;
     const tags = await leerEtiquetas(f);
     const base = f.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ');
     let [artista, titulo] = base.includes(' - ') ? base.split(/ - (.+)/) : ['', base];
@@ -1410,6 +1443,7 @@ async function importar(files) {
       n++;
     } catch { /* sin espacio */ }
   }
+  if (quedarse) return n;
   aviso(n ? `${n} ${n === 1 ? 'canción importada' : 'canciones importadas'}.` : 'No se encontró audio compatible.');
   if (n) { if (location.hash === '#/biblioteca/equipo') enrutar(); else location.hash = '#/biblioteca/equipo'; }
 }
@@ -1508,6 +1542,7 @@ document.addEventListener('click', (e) => {
       if (r === 'ok') { store.deletePlaylist(p.id); aviso('Lista eliminada.'); location.hash = '#/biblioteca/listas'; }
     })(); break;
     case 'import-list': importarLista(); break;
+    case 'offlinetune': traerOfflineTune(); break;
     case 'seguir': {
       const on = store.alternarPodcast(podActual);
       b.setAttribute('aria-pressed', on);

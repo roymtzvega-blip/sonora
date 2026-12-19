@@ -20,7 +20,7 @@ export const limpiar = (t) => ({
   id: t.id, rid: t.rid, source: t.source, title: t.title, artist: t.artist,
   artistId: t.artistId, duration: t.duration, art: t.art, artSmall: t.artSmall,
   artLarge: t.artLarge, genre: t.genre,
-  ...(t.url ? { url: t.url } : {}), ...(t.vivo ? { vivo: true } : {}), ...(t.podcastId ? { podcastId: t.podcastId } : {}),
+  ...(t.url ? { url: t.url } : {}), ...(t.vivo ? { vivo: true } : {}), ...(t.podcastId ? { podcastId: t.podcastId } : {}), ...(t.yt ? { yt: t.yt } : {}),
 });
 
 export const store = {
@@ -60,6 +60,13 @@ export const store = {
     state.playlists.unshift(p);
     guardar('playlists'); emitir('playlists');
     return p;
+  },
+  importarMeGusta(tracks) {
+    const ya = new Set(state.liked.map((t) => t.id));
+    const nuevas = tracks.filter((t) => !ya.has(t.id)).map(limpiar);
+    state.liked.push(...nuevas);
+    guardar('liked'); emitir('liked');
+    return nuevas.length;
   },
   // Sustituye una referencia importada por la pista que se localizó en una fuente.
   reemplazar(id, t) {

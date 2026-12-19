@@ -68,7 +68,7 @@ async function leerZip(buf) {
     const local = v.getUint32(p + 42, true);
     const nombre = new TextDecoder().decode(new Uint8Array(buf, p + 46, ln));
     p += 46 + ln + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
-    if (!/\.(csv|txt)$/i.test(nombre) || /(^|\/)(__MACOSX|\.)/.test(nombre) || (metodo !== 0 && metodo !== 8)) continue;
+    if (!/\.(csv|txt|m3u8?)$/i.test(nombre) || /(^|\/)(__MACOSX|\.)/.test(nombre) || (metodo !== 0 && metodo !== 8)) continue;
     const ini = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
     let flujo = new Blob([new Uint8Array(buf, ini, tam)]).stream();
     if (metodo === 8) flujo = flujo.pipeThrough(new DecompressionStream('deflate-raw'));
@@ -77,8 +77,53 @@ async function leerZip(buf) {
   return archivos;
 }
 
+/* ---------- OfflineTune: listas M3U y copia de seguridad ---------- */
+export function leerM3U(texto) {
+  const out = [];
+  let info = null;
+  for (const l of texto.replace(/^\ufeff/, '').split(/\r?\n/).map((x) => x.trim())) {
+    const m = l.match(/^#EXTINF:\s*(-?[\d.]+)[^,]*,(.*)$/i);
+    if (m) { info = { texto: m[2].trim(), duration: Math.max(0, Number(m[1]) || 0) }; continue; }
+    if (!l || l.startsWith('#')) continue;
+    let nombre = l.split(/[\\/]/).pop();
+    try { nombre = decodeURIComponent(nombre); } catch { /* nombre sin codificar */ }
+    const [p] = leerTexto(info?.texto || nombre.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/_/g, ' '));
+    if (p) out.push({ ...p, duration: info?.duration || 0 });
+    info = null;
+  }
+  return unicas(out);
+}
+
+// La copia no incluye audio: cada canción conserva su título, su artista y su video de origen.
+export function leerRespaldo(texto) {
+  let j;
+  try { j = JSON.parse(texto.replace(/^\ufeff/, '')); } catch { return null; }
+  const clave = (s) => String(s?.videoId ?? s?.songId ?? s?.id ?? '');
+  const pista = (s) => {
+    const v = clave(s);
+    const yt = /^[\w-]{11}$/.test(v) ? v : '';
+    const art = /^https:/.test(s.thumbnailUrl || '') ? s.thumbnailUrl : '';
+    return { ...pendiente({ title: String(s.title || '').trim(), artist: s.artist, duration: Number(s.durationSec ?? s.duration) || 0, art }), ...(yt ? { yt } : {}) };
+  };
+  const lista = (x) => (Array.isArray(x) ? x : []);
+  const canciones = lista(Array.isArray(j) ? j : j.songs ?? j.library ?? j.tracks).filter((s) => s?.title);
+  const porId = new Map(canciones.map((s) => [clave(s), pista(s)]));
+  const resolver = (x) => (typeof x === 'object' && x ? (x.title ? pista(x) : porId.get(clave(x))) : porId.get(String(x)));
+  const limpia = (l) => [...new Map(l.filter(Boolean).map((t) => [t.id, t])).values()];
+  const cruces = lista(j.playlistSongs ?? j.playlist_songs);
+  const listas = lista(j.playlists).map((p) => {
+    const propias = p.songs ?? p.songIds ?? p.tracks ?? p.entries ?? p.videoIds;
+    const items = propias ? lista(propias) : cruces.filter((c) => c.playlistId === p.id);
+    const orden = items.every((c) => Number.isFinite(c?.position)) ? [...items].sort((a, b) => a.position - b.position) : items;
+    return { nombre: String(p.name || p.title || 'Lista de OfflineTune'), pistas: limpia(orden.map(resolver)) };
+  }).filter((l) => l.pistas.length);
+  const marcadas = canciones.filter((s) => s.liked === true || s.liked === 1).sort((a, b) => (b.likedAt || 0) - (a.likedAt || 0));
+  const favoritas = limpia([...marcadas, ...lista(j.favorites ?? j.liked)].map(resolver));
+  return { canciones: limpia([...porId.values()]), listas, favoritas };
+}
+
 const titulo = (n) => n.replace(/\.[^.]+$/, '').replace(/_+/g, ' ').trim() || 'Lista importada';
-const deTexto = (nombre, texto) => ({ nombre: titulo(nombre), pistas: (/\.txt$/i.test(nombre) ? null : leerCSV(texto)) || leerTexto(texto) });
+const deTexto = (nombre, texto) => ({ nombre: titulo(nombre), pistas: /\.m3u8?$/i.test(nombre) ? leerM3U(texto) : (/\.txt$/i.test(nombre) ? null : leerCSV(texto)) || leerTexto(texto) });
 
 export async function desdeArchivo(f) {
   if (f.size > 30 * 1048576) throw new Error('El archivo es demasiado grande para ser una lista.');
@@ -133,6 +178,11 @@ export async function localizar(t) {
   if (subsonic.configurada()) {
     const r = (await subsonic.buscar(q).catch(() => [])).find((x) => coincide(t, x));
     if (r) return r;
+  }
+  // Las canciones de OfflineTune recuerdan su video: se reproducen con el reproductor oficial.
+  if (t.yt) {
+    const r = await youtube.desdeEnlace('https://youtu.be/' + t.yt).catch(() => null);
+    if (r) return { ...r, title: t.title, artist: t.artist, duration: r.duration || t.duration };
   }
   const r = (await api.searchTracks(q, 20).catch(() => [])).find((x) => coincide(t, x) && (!t.duration || Math.abs(x.duration - t.duration) < 20));
   if (r) return r;

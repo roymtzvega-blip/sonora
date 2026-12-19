@@ -506,3 +506,7 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
   .play-btn, .card-play, .btn.primary { border: 2px solid ButtonText; }
   .k-line.cur { color: CanvasText; background: none; }
 }
+
+/* El nombre del archivo elegido no debe ensanchar el diálogo en pantallas angostas. */
+.dlg input[type="file"] { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+.dlg .field { min-width: 0; }
