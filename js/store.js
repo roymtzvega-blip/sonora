@@ -8,7 +8,7 @@ const state = {
   playlists: [],
   recent: [],
   podcasts: [],
-  settings: { theme: 'auto', lyricSize: 'm', motion: 'auto', contrast: false, volume: 0.9, portada: 'caratula', onda: true },
+  settings: { theme: 'auto', lyricSize: 'm', motion: 'auto', contrast: false, volume: 0.9, portada: 'caratula', onda: true, acento: 'rojo', cruce: 0, velocidad: 1, velocidadPodcast: 1 },
 };
 
 const bus = new EventTarget();

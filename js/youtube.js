@@ -165,6 +165,7 @@ export class MotorYouTube {
     this.estado = -1;
     this.vol = 90;
     this.mudo = false;
+    this.vel = 1;
     this.reloj = 0;
   }
 
@@ -189,7 +190,7 @@ export class MotorYouTube {
 
   cambio(s) {
     this.estado = s;
-    if (s === 1) { this.avisar('buffering', false); this.avisar('play'); this.latir(true); }
+    if (s === 1) { if (this.p.getPlaybackRate() !== this.vel) this.p.setPlaybackRate(this.vel); this.avisar('buffering', false); this.avisar('play'); this.latir(true); }
     else if (s === 2) { this.avisar('pause'); this.latir(false); }
     else if (s === 0) { this.latir(false); this.avisar('ended'); }
     else if (s === 3) this.avisar('buffering', true);
@@ -219,6 +220,10 @@ export class MotorYouTube {
   get currentTime() { try { return this.p?.getCurrentTime?.() || 0; } catch { return 0; } }
   set currentTime(s) { this.p?.seekTo(s, true); setTimeout(() => this.avisar('time'), 60); }
   get duration() { try { return this.p?.getDuration?.() || NaN; } catch { return NaN; } }
+  setVelocidad(v) {
+    this.vel = v;
+    this.p?.setPlaybackRate?.(v);
+  }
   setVolumen(v, mudo) {
     this.vol = Math.round(v * 100);
     this.mudo = mudo;

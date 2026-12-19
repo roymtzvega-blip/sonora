@@ -400,6 +400,22 @@ kbd { font-family: inherit; font-size: 12px; font-weight: 700; background: var(-
 body.con-video #main { padding-bottom: 232px; }
 .pasos { margin: 4px 0 12px 20px; display: grid; gap: 6px; font-size: 14px; line-height: 1.45; }
 
+/* ---------- Colores de acento ---------- */
+[data-acento="naranja"] { --accent: #d9480f; --accent-text: #ff922b; }
+html[data-theme="light"][data-acento="naranja"] { --accent: #c9420d; --accent-text: #a8370a; }
+[data-acento="verde"] { --accent: #1b8046; --accent-text: #51cf66; }
+html[data-theme="light"][data-acento="verde"] { --accent: #1b7a42; --accent-text: #146035; }
+[data-acento="turquesa"] { --accent: #0b7c8f; --accent-text: #3bc9db; }
+html[data-theme="light"][data-acento="turquesa"] { --accent: #0b7285; --accent-text: #095c6b; }
+[data-acento="azul"] { --accent: #1971c2; --accent-text: #5caeff; }
+html[data-theme="light"][data-acento="azul"] { --accent: #1864ab; --accent-text: #14538f; }
+[data-acento="violeta"] { --accent: #8b46e8; --accent-text: #b794ff; }
+html[data-theme="light"][data-acento="violeta"] { --accent: #7336d1; --accent-text: #5f2bb3; }
+.muestra { width: 16px; height: 16px; border-radius: 50%; background: var(--accent); margin-right: 8px; box-shadow: 0 0 0 2px rgba(255, 255, 255, .35); }
+.muestra[data-acento="rojo"] { background: #ff375f; }
+.js-vel { font-weight: 750; font-size: 14px; font-variant-numeric: tabular-nums; }
+.js-vel:disabled { opacity: .4; cursor: default; }
+
 /* ---------- Vinilo y onda ---------- */
 .np-disco { display: contents; }
 .np.vinilo:not(.con-video) .np-disco { display: grid; place-items: center; position: relative; width: min(100%, 440px, 44vh); aspect-ratio: 1; border-radius: 50%; box-shadow: 0 30px 70px rgba(0, 0, 0, .6); background: conic-gradient(from 20deg, transparent 0 8%, rgba(255, 255, 255, .13) 12%, transparent 17% 50%, transparent 58%, rgba(255, 255, 255, .13) 62%, transparent 67%), repeating-radial-gradient(circle, #17171b 0 2px, #0c0c0f 2px 4px); animation: girar 4.5s linear infinite; animation-play-state: paused; }

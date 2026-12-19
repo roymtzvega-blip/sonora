@@ -574,6 +574,7 @@ function syncTrack() {
   const vivo = !!t?.vivo;
   $$('.js-seek').forEach((r) => { r.disabled = vivo; });
   onda.preparar(t, pintarOnda);
+  syncVelocidad();
   syncLike();
   syncDescargaActual();
   syncTime();
@@ -1057,12 +1058,16 @@ $('#dlg').addEventListener('click', (e) => {
   if (b) $('#dlg').close(b.dataset.pick);
 });
 
+const ACENTOS = [['rojo', 'Rojo'], ['naranja', 'Naranja'], ['verde', 'Verde'], ['turquesa', 'Turquesa'], ['azul', 'Azul'], ['violeta', 'Violeta']];
 function ajustes() {
   const s = store.state.settings;
   const seg = (name, val, opciones) => `<div class="seg" role="radiogroup" aria-labelledby="lbl-${name}">${opciones.map(([v, l]) =>
     `<label><input type="radio" name="${name}" value="${v}" ${v === val ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
   dialogo(`<form method="dialog" data-form="settings"><h2>Ajustes</h2>
     <div class="field"><span class="lbl" id="lbl-theme">Apariencia</span>${seg('theme', s.theme, [['auto', 'Automática'], ['dark', 'Oscura'], ['light', 'Clara']])}</div>
+    <div class="field"><span class="lbl" id="lbl-acento">Color de acento</span>${seg('acento', s.acento, ACENTOS.map(([v, l]) => [v, `<i class="muestra" data-acento="${v}"></i>${l}`]))}</div>
+    <div class="field"><span class="lbl" id="lbl-cruce">Transición entre canciones</span>${seg('cruce', s.cruce, [[0, 'Sin transición'], [3, '3 s'], [6, '6 s'], [9, '9 s'], [12, '12 s']])}
+      <p class="note-sm">La siguiente canción entra mientras termina la actual. No se aplica a YouTube, radio ni podcasts.</p></div>
     <div class="field"><span class="lbl" id="lbl-lyricSize">Tamaño de las letras</span>${seg('lyricSize', s.lyricSize, [['s', 'Pequeño'], ['m', 'Mediano'], ['l', 'Grande'], ['xl', 'Muy grande']])}</div>
     <div class="field"><span class="lbl" id="lbl-motion">Animaciones</span>${seg('motion', s.motion, [['auto', 'Según el sistema'], ['reduce', 'Reducidas']])}</div>
     <div class="field"><span class="lbl" id="lbl-portada">Pantalla de reproducción</span>${seg('portada', s.portada, [['caratula', 'Carátula'], ['vinilo', 'Vinilo']])}</div>
@@ -1079,7 +1084,7 @@ document.addEventListener('change', (e) => {
   const f = e.target.closest('[data-form="settings"]');
   if (!f) return;
   const el = e.target;
-  store.setSetting(el.name, el.type === 'checkbox' ? el.checked : el.value);
+  store.setSetting(el.name, el.type === 'checkbox' ? el.checked : el.name === 'cruce' ? +el.value : el.value);
   aplicarAjustes();
 });
 
@@ -1144,6 +1149,8 @@ function aplicarAjustes() {
   const h = document.documentElement;
   h.dataset.theme = oscuro ? 'dark' : 'light';
   h.dataset.lyric = s.lyricSize;
+  h.dataset.acento = s.acento;
+  player.cruce = s.cruce;
   h.classList.toggle('reduce-motion', s.motion === 'reduce');
   h.classList.toggle('hc', !!s.contrast);
   $('#np').classList.toggle('vinilo', s.portada === 'vinilo');
@@ -1250,6 +1257,30 @@ async function eliminarDescarga(t) {
 player.localizar = (t) => importador.localizar(t).then((r) => {
   if (!r && !youtube.configurada()) throw new Error('no está en sus fuentes; con la clave de YouTube (Ajustes) Sonora puede encontrarla');
   return r;
+});
+const claveVelocidad = (t) => (t?.source === 'podcast' ? 'velocidadPodcast' : 'velocidad');
+player.velocidadDe = (t) => store.state.settings[claveVelocidad(t)] || 1;
+const VELOCIDADES = [0.5, 0.75, 1, 1.25, 1.5, 2];
+function syncVelocidad() {
+  const t = player.current;
+  const v = t?.vivo ? 1 : player.velocidadDe(t);
+  $$('.js-vel').forEach((b) => { b.textContent = v + '×'; b.disabled = !!t?.vivo; b.setAttribute('aria-label', `Velocidad de reproducción: ${v}×`); });
+}
+function elegirVelocidad() {
+  const t = player.current;
+  if (!t || t.vivo) return;
+  const k = claveVelocidad(t), actual = player.velocidadDe(t);
+  dialogo(`<form method="dialog" data-form="velocidad" data-clave="${k}"><h2 id="lbl-vel">Velocidad de ${k === 'velocidad' ? 'las canciones' : 'los podcasts'}</h2>
+    <div class="seg" role="radiogroup" aria-labelledby="lbl-vel">${VELOCIDADES.map((v) => `<label><input type="radio" name="vel" value="${v}" ${v === actual ? 'checked' : ''}><span>${v === 1 ? 'Normal' : v + '×'}</span></label>`).join('')}</div>
+    <p class="note-sm">El tono no cambia. Canciones y podcasts recuerdan su velocidad por separado.</p>
+    <div class="actions"><button class="btn primary" value="ok">Listo</button></div></form>`);
+}
+document.addEventListener('change', (e) => {
+  const f = e.target.closest('[data-form="velocidad"]');
+  if (!f) return;
+  store.setSetting(f.dataset.clave, +e.target.value);
+  player.aplicarVelocidad();
+  syncVelocidad();
 });
 player.puntoInicial = (t) => (t.source === 'podcast' ? podcasts.puntoDe(t.id) : 0);
 let ultimoPunto = 0;
@@ -1425,6 +1456,7 @@ document.addEventListener('click', (e) => {
       aviso(on ? `Ahora sigues «${podActual.name}».` : 'Dejaste de seguir el podcast.');
       break;
     }
+    case 'velocidad': elegirVelocidad(); break;
     case 'vinilo': store.setSetting('portada', store.state.settings.portada === 'vinilo' ? 'caratula' : 'vinilo'); aplicarAjustes(); break;
     case 'import': $('#file-import').click(); break;
     case 'settings': ajustes(); break;
