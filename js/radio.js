@@ -45,6 +45,23 @@ export async function emisoras({ nombre = '', pais = '', genero = '', n = 60 } =
   });
 }
 
+// Emisoras guardadas en otra aplicación: el directorio aporta la dirección vigente; si falta, se usa la guardada.
+export async function recuperar(guardadas) {
+  const ids = guardadas.map((e) => e.stationuuid).filter((x) => /^[0-9a-f-]{36}$/i.test(x));
+  const vigentes = new Map();
+  for (let i = 0; i < ids.length; i += 40) {
+    const l = await pedir('stations/byuuid', { uuids: ids.slice(i, i + 40).join(',') }).catch(() => []);
+    for (const e of l) vigentes.set(e.stationuuid, e);
+  }
+  const pistas = [], perdidas = [];
+  for (const g of guardadas) {
+    const v = vigentes.get(g.stationuuid);
+    const t = (v && norm(v)) || norm({ ...g, stationuuid: g.stationuuid || g.url_resolved || g.url });
+    if (t) pistas.push(t); else perdidas.push(g.name || 'Emisora sin nombre');
+  }
+  return { pistas, perdidas };
+}
+
 export const paisLocal = () => ((navigator.language || 'es-MX').split('-').find((x, i) => i && /^[a-z]{2}$/i.test(x)) || 'MX').toUpperCase();
 
 export const PAISES = [

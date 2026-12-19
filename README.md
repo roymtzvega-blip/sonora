@@ -27,7 +27,7 @@ Abrir http://localhost:5180. En Chrome o Edge, el icono «Instalar» de la barra
 - **Podcasts** (`js/podcasts.js`): populares, búsqueda y episodios del directorio de Apple; se pueden seguir y cada
   episodio se retoma donde se dejó. La descarga depende de que el servidor del podcast la permita.
 - **Mixes** (`js/mixes.js`): nueve mixes por ánimo y actividad que se renuevan cada día, más un «Mix del día» según lo escuchado.
-- **Traer de OfflineTune** (Biblioteca → Listas): copia de seguridad (listas, favoritas y biblioteca), listas M3U y archivos
+- **Traer de OfflineTune** (Biblioteca → Listas): copia de seguridad (listas, favoritas, biblioteca, emisoras y podcasts), listas M3U y archivos
   o carpeta de música. La copia no contiene audio; lo que no se traiga como archivo se reproduce en línea.
 - **Importar listas** (`js/importar.js`, Biblioteca → Listas): CSV o ZIP de Exportify (Spotify), enlaces públicos de Deezer
   o texto «Artista - Título». Se importan los nombres; cada canción se localiza al reproducirla en la música guardada,

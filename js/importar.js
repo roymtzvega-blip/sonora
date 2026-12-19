@@ -94,6 +94,30 @@ export function leerM3U(texto) {
   return unicas(out);
 }
 
+// Objetos de una sección de la copia, esté en el primer nivel o anidada, como lista o como texto JSON.
+function seccion(raiz, nombre) {
+  const abrir = (v) => {
+    if (typeof v === 'string' && /^\s*[[{]/.test(v)) try { return JSON.parse(v); } catch { return null; }
+    return v;
+  };
+  const buscar = (o, nivel) => {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    for (const [k, bruto] of Object.entries(o)) {
+      const v = abrir(bruto);
+      if (nombre.test(k) && Array.isArray(v)) {
+        const l = v.map(abrir).filter((x) => x && typeof x === 'object');
+        if (l.length) return l;
+      }
+    }
+    for (const bruto of Object.values(o)) {
+      const l = nivel > 0 && buscar(abrir(bruto), nivel - 1);
+      if (l) return l;
+    }
+    return null;
+  };
+  return buscar(raiz, 2) || [];
+}
+
 // La copia no incluye audio: cada canción conserva su título, su artista y su video de origen.
 export function leerRespaldo(texto) {
   let j;
@@ -119,7 +143,15 @@ export function leerRespaldo(texto) {
   }).filter((l) => l.pistas.length);
   const marcadas = canciones.filter((s) => s.liked === true || s.liked === 1).sort((a, b) => (b.likedAt || 0) - (a.likedAt || 0));
   const favoritas = limpia([...marcadas, ...lista(j.favorites ?? j.liked)].map(resolver));
-  return { canciones: limpia([...porId.values()]), listas, favoritas };
+  const uno = (o, ...ks) => { for (const k of ks) if (typeof o[k] === 'string' && o[k].trim()) return o[k].trim(); return ''; };
+  const emisoras = seccion(j, /^(radio_?favorites|radio_?stations|favorite_?stations|stations|radios?|emisoras)$/i).map((e) => ({
+    stationuuid: uno(e, 'uuid', 'stationuuid', 'id'), name: uno(e, 'name', 'title'), url_resolved: uno(e, 'url_resolved', 'streamUrl'), url: uno(e, 'url'),
+    favicon: uno(e, 'favicon', 'image', 'art', 'logo'), country: uno(e, 'country'), tags: Array.isArray(e.tags) ? e.tags.join(',') : uno(e, 'tags'),
+  })).filter((e) => e.stationuuid || (e.name && (e.url || e.url_resolved)));
+  const programas = seccion(j, /^(podcasts|podcast_?subscriptions|subscriptions|feeds)$/i)
+    .map((p) => ({ feed: uno(p, 'feedUrl', 'feed', 'rssUrl', 'url'), name: uno(p, 'title', 'name'), author: uno(p, 'author', 'artist') }))
+    .filter((p) => p.feed || p.name);
+  return { canciones: limpia([...porId.values()]), listas, favoritas, emisoras, programas };
 }
 
 const titulo = (n) => n.replace(/\.[^.]+$/, '').replace(/_+/g, ' ').trim() || 'Lista importada';

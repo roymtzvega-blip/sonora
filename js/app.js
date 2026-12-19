@@ -412,7 +412,8 @@ async function vRadio(tok, cadena = '') {
   const l = await radio.emisoras({ nombre: q, pais, genero });
   if (!vigente(tok)) return;
   const k = reg(l, 'Radio');
-  view.innerHTML = cab + (l.length ? trackList(l, k, { cols: true }) : empty('radio', 'Sin emisoras', 'Pruebe con otro nombre, género o país.'));
+  const mias = q || genero ? [] : store.state.liked.filter((t) => t.source === 'radio');
+  view.innerHTML = cab + (mias.length ? shelf('Mis emisoras', trackList(mias, reg(mias, 'Mis emisoras'), { cols: true })) : '') + (l.length ? (mias.length ? shelf('Explorar', trackList(l, k, { cols: true })) : trackList(l, k, { cols: true })) : empty('radio', 'Sin emisoras', 'Pruebe con otro nombre, género o país.'));
   anunciar(`${l.length} emisoras`);
 }
 
@@ -1392,23 +1393,37 @@ async function traerOfflineTune() {
   const copias = [...$('#ot-copia').files], musica = [...$('#ot-audio').files, ...($('#ot-carpeta')?.files || [])];
   if (!copias.length && !musica.length) return aviso('Elija al menos un archivo.');
   try {
-    const listas = [], favoritas = [];
+    const listas = [], favoritas = [], guardadas = [], programas = [];
     for (const f of copias) {
       if (f.size > 60 * 1048576) throw new Error(`«${f.name}» es demasiado grande para ser una copia de seguridad.`);
       const copia = /\.(m3u8?|zip|csv)$/i.test(f.name) ? null : importador.leerRespaldo(await f.text());
       if (copia) {
         listas.push(...copia.listas);
         favoritas.push(...copia.favoritas);
+        guardadas.push(...copia.emisoras);
+        programas.push(...copia.programas);
         if (copia.canciones.length) listas.push({ nombre: 'Biblioteca de OfflineTune', pistas: copia.canciones });
       } else if (/\.(m3u8?|zip|csv)$/i.test(f.name)) listas.push(...await importador.desdeArchivo(f));
       else throw new Error(`«${f.name}» no es una copia de seguridad que Sonora reconozca.`);
     }
-    if (copias.length && !listas.length && !favoritas.length) throw new Error('No se encontraron canciones en la copia de seguridad.');
+    if (copias.length && !listas.length && !favoritas.length && !guardadas.length && !programas.length) throw new Error('No se encontró contenido en la copia de seguridad.');
+    if ((guardadas.length || programas.length) && !navigator.onLine) throw new Error('La copia incluye emisoras o podcasts. Conéctese a internet para traerla.');
+    aviso('Trayendo su contenido de OfflineTune…');
     const n = musica.length ? await importar(musica, true) : 0;
     for (const l of [...listas].reverse()) store.importarLista(l.nombre, l.pistas);
     const g = favoritas.length ? store.importarMeGusta(favoritas) : 0;
-    aviso(`Traído de OfflineTune: ${n} ${n === 1 ? 'archivo' : 'archivos'} de música, ${listas.length} ${listas.length === 1 ? 'lista' : 'listas'} y ${g} ${g === 1 ? 'favorita' : 'favoritas'}.`);
-    const destino = listas.length ? '#/biblioteca/listas' : n ? '#/biblioteca/equipo' : location.hash;
+    const em = await radio.recuperar(guardadas);
+    const e = store.importarMeGusta(em.pistas);
+    const pod = await podcasts.recuperar(programas);
+    const nuevos = pod.hallados.filter((p) => !store.sigue(p.id));
+    for (const p of [...nuevos].reverse()) if (!store.sigue(p.id)) store.alternarPodcast(p);
+    const cuenta = (x, uno, varios) => (x ? [`${x} ${x === 1 ? uno : varios}`] : []);
+    const partes = [...cuenta(n, 'archivo de música', 'archivos de música'), ...cuenta(listas.length, 'lista', 'listas'), ...cuenta(g, 'favorita', 'favoritas'),
+      ...cuenta(e, 'emisora', 'emisoras'), ...cuenta(nuevos.length, 'podcast', 'podcasts')];
+    aviso(partes.length ? `Traído de OfflineTune: ${partes.join(', ')}.` : 'Todo lo que contiene la copia ya estaba en Sonora.');
+    const perdidos = [...em.perdidas, ...pod.perdidos];
+    if (perdidos.length) aviso(`No se localizaron: ${perdidos.slice(0, 5).join(', ')}${perdidos.length > 5 ? ` y ${perdidos.length - 5} más` : ''}.`);
+    const destino = listas.length ? '#/biblioteca/listas' : n ? '#/biblioteca/equipo' : e ? '#/radio' : nuevos.length ? '#/podcasts' : location.hash;
     if (location.hash === destino) enrutar(); else location.hash = destino;
   } catch (e) { aviso(e.message); }
 }

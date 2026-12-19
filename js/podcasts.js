@@ -23,6 +23,24 @@ export async function buscar(q, n = 24) {
   return (j.results || []).filter((p) => p.collectionId).map(normPodcast);
 }
 
+// Podcasts seguidos en otra aplicación: se localizan en el directorio por su RSS o por su nombre y autor exactos.
+const claveRss = (u) => String(u || '').trim().toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/\/+$/, '');
+const llano = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[^\p{L}\p{N}]+/gu, '');
+export async function recuperar(guardados) {
+  const hallados = [], perdidos = [];
+  for (const g of guardados) {
+    let r = null;
+    try {
+      const j = g.name ? await pedir('/search', { media: 'podcast', entity: 'podcast', term: `${g.name} ${g.author}`.trim().slice(0, 120), country: paisLocal(), limit: 50 }) : {};
+      const l = (j.results || []).filter((p) => p.collectionId);
+      r = l.find((p) => g.feed && claveRss(p.feedUrl) === claveRss(g.feed))
+        || l.find((p) => llano(p.collectionName) === llano(g.name) && (!g.author || llano(p.artistName) === llano(g.author)));
+    } catch { /* se informa como no localizado */ }
+    if (r) hallados.push(normPodcast(r)); else perdidos.push(g.name || g.feed);
+  }
+  return { hallados, perdidos };
+}
+
 export async function populares(n = 30) {
   const j = await pedir(`/${paisLocal().toLowerCase()}/rss/toppodcasts/limit=${n}/json`);
   const e = j.feed?.entry || [];
