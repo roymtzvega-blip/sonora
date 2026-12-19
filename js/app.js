@@ -8,6 +8,11 @@ import { leerEtiquetas } from './tags.js';
 import * as fuentes from './fuentes.js';
 import * as subsonic from './subsonic.js';
 import * as youtube from './youtube.js';
+import * as radio from './radio.js';
+import * as podcasts from './podcasts.js';
+import * as mixes from './mixes.js';
+import * as importador from './importar.js';
+import * as onda from './onda.js';
 
 /* ---------- Utilidades ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -15,6 +20,8 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (s) => { if (!isFinite(s) || s < 0) s = 0; s = Math.floor(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const largo = (s) => { s = Math.floor(s || 0); const m = Math.floor(s / 60); return m ? `${m} min ${s % 60} s` : `${s} s`; };
+const duracion = (t) => (t.vivo ? 'En vivo' : t.duration ? (t.duration >= 3600 ? `${Math.floor(t.duration / 3600)} h ${Math.floor((t.duration % 3600) / 60)} min` : fmt(t.duration)) : '');
+const esHablado = (t) => t?.source === 'radio' || t?.source === 'podcast';
 const icon = (n, cls = '') => `<svg class="ic ${cls}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const miles = (n) => new Intl.NumberFormat('es-MX', { notation: n >= 10000 ? 'compact' : 'standard' }).format(n || 0);
 const PH = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a3a46"/><stop offset="1" stop-color="#1c1c24"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/><path d="M42 66V36l24-5v28" fill="none" stroke="#8a8a99" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="36" cy="66" r="6" fill="#8a8a99"/><circle cx="60" cy="59" r="6" fill="#8a8a99"/></svg>');
@@ -70,12 +77,12 @@ function trackRow(t, i, k, { num = false, pl = '' } = {}) {
   const dl = downloaded.has(t.id);
   const ref = `data-list="${k}" data-i="${i}"`;
   return `<li class="row${cur ? ' is-current' : ''}" data-id="${esc(t.id)}">
-    <button class="row-play" data-action="play" ${ref} aria-label="Reproducir ${esc(t.title)}, de ${esc(t.artist)}, ${largo(t.duration)}${dl ? ', disponible sin conexión' : ''}">
+    <button class="row-play" data-action="play" ${ref} aria-label="Reproducir ${esc(t.title)}, de ${esc(t.artist)}${t.vivo ? ', en vivo' : t.duration ? ', ' + largo(t.duration) : ''}${dl ? ', disponible sin conexión' : ''}">
       ${num ? `<span class="row-num" aria-hidden="true">${i + 1}</span>` : ''}
       <img class="row-art" src="${esc(artOf(t, 's'))}" alt="" loading="lazy">
       <span class="row-meta"><span class="row-title">${esc(t.title)}</span><span class="row-artist">${dl ? icon('download') : ''}${esc(t.artist)}</span></span>
     </button>
-    <span class="row-dur" aria-hidden="true">${fmt(t.duration)}</span>
+    <span class="row-dur" aria-hidden="true">${duracion(t)}</span>
     ${likeBtn(t, ref)}
     <button class="icon-btn" data-action="menu" ${ref} ${pl ? `data-pl="${esc(pl)}"` : ''} aria-haspopup="menu" aria-label="Más opciones para ${esc(t.title)}">${icon('more')}</button>
   </li>`;
@@ -114,6 +121,11 @@ let primera = true;
 const rutas = [
   [/^#\/?$/, vInicio],
   [/^#\/buscar(?:\?q=(.*))?$/, vBuscar],
+  [/^#\/radio(?:\?(.*))?$/, vRadio],
+  [/^#\/podcasts(?:\?q=(.*))?$/, vPodcasts],
+  [/^#\/podcast\/(\d+)$/, vPodcast],
+  [/^#\/mixes$/, vMixes],
+  [/^#\/mix\/([\w-]+)$/, vMix],
   [/^#\/tendencias$/, () => vGenero(null)],
   [/^#\/genero\/(.+)$/, (tok, g) => vGenero(decodeURIComponent(g), tok)],
   [/^#\/artista\/([^/]+)$/, vArtista],
@@ -152,10 +164,11 @@ const vigente = (tok) => tok === routeTok;
 function setTitulo(t) { document.title = t ? `${t} · Sonora` : 'Sonora'; }
 function marcarNav(h) {
   const sec = h.startsWith('#/buscar') || h.startsWith('#/genero') ? 'buscar'
+    : h.startsWith('#/radio') ? 'radio' : h.startsWith('#/podcast') ? 'podcasts'
     : h.startsWith('#/biblioteca/descargas') ? 'descargas'
     : h.startsWith('#/biblioteca') || h.startsWith('#/mi-lista') ? 'biblioteca'
     : h === '#/' || h === '#' || h === '' ? 'inicio' : '';
-  $$('[data-nav]').forEach((a) => (a.dataset.nav === sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  $$('[data-nav]').forEach((a) => (a.dataset.nav.split(' ').includes(sec) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   $$('#side-playlists a').forEach((a) => (a.getAttribute('href') === h ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
 }
 
@@ -165,22 +178,32 @@ function saludo() {
   return h < 6 ? 'Buenas noches' : h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
 }
 
+// En el teléfono no hay barra lateral: Importar y Ajustes se abren desde la cabecera de Inicio.
+const cabInicio = (titulo) => `<div class="cab-inicio"><div><p class="eyebrow">${saludo()}</p><h1 class="page-title">${esc(titulo)}</h1></div>
+  <div class="cab-acciones"><button class="icon-btn" data-action="import" aria-label="Importar música de este dispositivo">${icon('upload')}</button>
+  <button class="icon-btn" data-action="settings" aria-label="Ajustes">${icon('settings')}</button></div></div>`;
+const mixGrid = (n = 99) => `<div class="genre-grid mixes">${mixes.MIXES.slice(0, n).map(([id, nombre, desc, c]) =>
+  `<a class="genre-tile" style="background:linear-gradient(135deg, ${c}, color-mix(in srgb, ${c} 50%, #000))" href="#/mix/${id}"><span>${esc(nombre)}<small>${esc(desc)}</small></span></a>`).join('')}</div>`;
+const podCard = (p) => linkCard(`#/podcast/${p.id}`, imgTag(p.art), p.name, p.author);
+
 async function vInicio(tok) {
   setTitulo('Inicio');
   if (!navigator.onLine) return vInicioSinConexion(tok);
   const propio = subsonic.configurada() ? subsonic.alAzar(16).catch(() => []) : Promise.resolve([]);
   const enYT = youtube.configurada() ? youtube.populares(20).catch(() => []) : Promise.resolve([]);
+  const aLoMucho = (p, ms = 4000) => Promise.race([p.catch(() => []), new Promise((ok) => setTimeout(ok, ms, []))]);
+  const extras = Promise.all([aLoMucho(mixes.mixDelDia()), aLoMucho(radio.emisoras({ pais: radio.paisLocal(), n: 24 })), aLoMucho(podcasts.populares(16))]);
   const generos = [['Latin', 'Latina en tendencia'], ['Electronic', 'Electrónica'], ['Hip-Hop/Rap', 'Hip-hop y rap'], ['Lo-Fi', 'Lo-fi para concentrarte']];
   const [tr, pls, ...gs] = await Promise.allSettled([
     api.trending(null, 30), api.trendingPlaylists(), ...generos.map(([g]) => api.trending(g, 16)),
   ]);
-  const [mias, vistos] = await Promise.all([propio, enYT]);
+  const [mias, vistos, [delDia, emis, pods]] = await Promise.all([propio, enYT, extras]);
   if (!vigente(tok)) return;
   if (tr.status === 'rejected') throw tr.reason;
   const top = tr.value;
   const kTop = reg(top, 'Tendencias de la semana');
   const f = top[0];
-  let html = `<p class="eyebrow">${saludo()}</p><h1 class="page-title">Inicio</h1>`;
+  let html = cabInicio('Inicio');
   if (f) {
     html += `<section class="hero" aria-label="Destacado">
       <div class="hero-bg" aria-hidden="true"><img src="${esc(artOf(f))}" alt=""></div>
@@ -195,6 +218,8 @@ async function vInicio(tok) {
         </div>
       </div></section>`;
   }
+  html += shelf('Mixes para cada momento', mixGrid(6), '#/mixes');
+  if (delDia.length) { const k = reg(delDia, 'Mix del día'); html += shelf('Mix del día, según lo que escuchas', row(delDia.slice(0, 20).map((t, i) => card(t, i, k)).join(''))); }
   if (mias.length) { const k = reg(mias, 'Mi servidor'); html += shelf('De tu colección', row(mias.map((t, i) => card(t, i, k)).join(''))); }
   if (vistos.length) { const k = reg(vistos, 'Lo más visto en YouTube'); html += shelf('Lo más visto en YouTube', row(vistos.map((t, i) => card(t, i, k)).join(''))); }
   const rec = store.state.recent;
@@ -209,6 +234,8 @@ async function vInicio(tok) {
     const k = reg(r.value, titulo);
     html += shelf(titulo, row(r.value.map((t, j) => card(t, j, k)).join('')), `#/genero/${encodeURIComponent(g)}`);
   });
+  if (emis.length) { const k = reg(emis, 'Radio en vivo'); html += shelf('Radio en vivo', row(emis.slice(0, 16).map((t, i) => card(t, i, k)).join('')), '#/radio'); }
+  if (pods.length) html += shelf('Podcasts populares', row(pods.map(podCard).join('')), '#/podcasts');
   html += shelf('Explorar por género', genreGrid(8), '#/buscar');
   view.innerHTML = html;
 }
@@ -217,7 +244,7 @@ async function vInicioSinConexion(tok) {
   const [d, l] = await Promise.all([mediosDe('download'), mediosDe('local')]);
   if (!vigente(tok)) return;
   const pistas = [...d, ...l].map((r) => r.meta);
-  let html = `<p class="eyebrow">${saludo()}</p><h1 class="page-title">Tu música sin conexión</h1>`;
+  let html = cabInicio('Tu música sin conexión');
   if (!pistas.length) {
     html += empty('offline', 'Aún no tienes música sin conexión', 'Cuando haya conexión, descarga canciones desde su menú o importa archivos de tu equipo.');
   } else {
@@ -282,15 +309,18 @@ async function buscar(q) {
     }
     return;
   }
-  const [ts, as, ps, ys] = await Promise.allSettled([api.searchTracks(q), api.searchArtists(q),
-    subsonic.configurada() ? subsonic.buscar(q) : Promise.resolve([]), youtube.configurada() ? youtube.buscar(q) : Promise.resolve([])]);
+  const [ts, as, ps, ys, pods, emis] = await Promise.allSettled([api.searchTracks(q), api.searchArtists(q),
+    subsonic.configurada() ? subsonic.buscar(q) : Promise.resolve([]), youtube.configurada() ? youtube.buscar(q) : Promise.resolve([]),
+    q.length > 2 ? podcasts.buscar(q, 12) : Promise.resolve([]), q.length > 2 ? radio.emisoras({ nombre: q, n: 12 }) : Promise.resolve([])]);
   if (t !== buscarTok) return;
   const deYT = ys.status === 'fulfilled' ? ys.value : [];
   const errYT = ys.status === 'rejected' ? ys.reason.message : '';
   const propias = ps.status === 'fulfilled' ? ps.value : [];
   const tracks = ts.status === 'fulfilled' ? ts.value : [];
   const artists = as.status === 'fulfilled' ? as.value : [];
-  if (!tracks.length && !artists.length && !propias.length && !deYT.length) {
+  const dePod = pods.status === 'fulfilled' ? pods.value : [];
+  const deRadio = emis.status === 'fulfilled' ? emis.value : [];
+  if (!tracks.length && !artists.length && !propias.length && !deYT.length && !dePod.length && !deRadio.length) {
     box.innerHTML = empty('search', `Sin resultados para «${q}»`, 'Revisa la ortografía o prueba con otro artista o canción.');
     anunciar('Sin resultados');
     return;
@@ -315,6 +345,8 @@ async function buscar(q) {
     html += shelf('Artistas', row(artists.map((a) => linkCard(`#/artista/${encodeURIComponent(a.id)}`, imgTag(a.art), a.name, `${miles(a.followers)} seguidores`, true)).join('')));
   }
   if (tracks.length > 5) html += shelf('Más canciones', `<ul class="tracks">${tracks.slice(5).map((x, i) => trackRow(x, i + 5, k)).join('')}</ul>`);
+  if (dePod.length) html += shelf('Podcasts', row(dePod.map(podCard).join('')), '#/podcasts?q=' + encodeURIComponent(q));
+  if (deRadio.length) { const kr = reg(deRadio, 'Radio'); html += shelf('Emisoras de radio', trackList(deRadio.slice(0, 6), kr, { cols: true }), '#/radio?q=' + encodeURIComponent(q)); }
   box.innerHTML = html;
   anunciar(`${tracks.length + propias.length + deYT.length} canciones y ${artists.length} artistas encontrados`);
 }
@@ -332,6 +364,91 @@ async function vGenero(g, tok = routeTok) {
         <p>${tracks.length} canciones en tendencia esta semana</p>${collActions(k, `<button class="btn ghost" data-action="download-all" data-list="${k}">${icon('download')}Descargar</button>`)}</div>
     </header>${trackList(tracks, k, { num: true })}`;
 }
+
+/* ---------- Radio, podcasts y mixes ---------- */
+const pestanasAire = (a) => `<nav aria-label="Radio y podcasts"><ul class="tabs"><li><a class="chip" href="#/radio" ${a === 'radio' ? 'aria-current="page"' : ''}>Radio</a></li><li><a class="chip" href="#/podcasts" ${a === 'podcasts' ? 'aria-current="page"' : ''}>Podcasts</a></li></ul></nav>`;
+const buscador = (tipo, valor, texto) => `<form class="search-box" role="search" data-form="aire" data-tipo="${tipo}">${icon('search')}
+  <label class="sr-only" for="q-aire">${esc(texto)}</label><input id="q-aire" name="q" type="search" placeholder="${esc(texto)}" value="${esc(valor)}" autocomplete="off" enterkeyhint="search" spellcheck="false"></form>`;
+
+async function vRadio(tok, cadena = '') {
+  setTitulo('Radio');
+  const p = new URLSearchParams(cadena || '');
+  const q = p.get('q') || '', genero = p.get('g') || '';
+  const pais = p.has('p') ? p.get('p') : q ? '' : radio.paisLocal();
+  const enlace = (g) => '#/radio?' + new URLSearchParams({ p: pais, ...(g ? { g } : {}) });
+  const paises = radio.PAISES.some(([c]) => c === pais) || !pais ? radio.PAISES : [[pais, pais], ...radio.PAISES];
+  const cab = `<h1 class="page-title">Radio</h1>${pestanasAire('radio')}${buscador('radio', q, 'Buscar una emisora')}
+    <div class="filtros"><label class="sr-only" for="radio-pais">País</label><select id="radio-pais" data-genero="${esc(genero)}">
+      <option value="">Todo el mundo</option>${paises.map(([c, n]) => `<option value="${esc(c)}" ${c === pais ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+      <ul class="chips" aria-label="Géneros">${[['', 'Todas'], ...radio.GENEROS].map(([g, n]) => `<li><a class="chip" href="${esc(enlace(g))}" ${g === genero && !q ? 'aria-current="page"' : ''}>${esc(n)}</a></li>`).join('')}</ul></div>`;
+  view.innerHTML = cab + '<div class="skel" style="height:58px;margin-bottom:8px"></div>'.repeat(6);
+  const l = await radio.emisoras({ nombre: q, pais, genero });
+  if (!vigente(tok)) return;
+  const k = reg(l, 'Radio');
+  view.innerHTML = cab + (l.length ? trackList(l, k, { cols: true }) : empty('radio', 'Sin emisoras', 'Pruebe con otro nombre, género o país.'));
+  anunciar(`${l.length} emisoras`);
+}
+
+async function vPodcasts(tok, q = '') {
+  setTitulo('Podcasts');
+  q = decodeURIComponent(q || '');
+  const l = await (q ? podcasts.buscar(q) : podcasts.populares(40));
+  if (!vigente(tok)) return;
+  const sigo = store.state.podcasts;
+  const rejilla = (ps) => `<ul class="pl-grid">${ps.map(podCard).join('')}</ul>`;
+  view.innerHTML = `<h1 class="page-title">Podcasts</h1>${pestanasAire('podcasts')}${buscador('podcasts', q, 'Buscar un podcast')}`
+    + (!q && sigo.length ? shelf('Los que sigues', rejilla(sigo)) : '')
+    + (l.length ? shelf(q ? `Resultados para «${q}»` : 'Populares', rejilla(l)) : empty('podcast', `Sin resultados para «${q}»`, 'Revise la ortografía o pruebe con otro nombre.'));
+}
+
+let podActual = null;
+async function vPodcast(tok, id) {
+  const { podcast, lista } = await podcasts.episodios(id);
+  if (!vigente(tok)) return;
+  podActual = podcast;
+  setTitulo(podcast.name);
+  const k = reg(lista, podcast.name);
+  const fecha = (f) => (f ? new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(f)) : '');
+  view.innerHTML = `<header class="coll-head"><img class="coll-art" src="${esc(podcast.art || PH)}" alt="">
+      <div class="coll-info"><p class="eyebrow">Podcast</p><h1>${esc(podcast.name)}</h1><p>${esc(podcast.author)}${podcast.genre ? ' · ' + esc(podcast.genre) : ''}</p>
+        <div class="coll-actions">${lista.length ? `<button class="btn primary" data-action="play" data-list="${k}" data-i="0">${icon('play')}Último episodio</button>` : ''}
+        <button class="btn" data-action="seguir" aria-pressed="${store.sigue(id)}">${store.sigue(id) ? 'Siguiendo' : 'Seguir'}</button></div></div></header>`
+    + (lista.length ? shelf('Episodios', `<ul class="tracks">${lista.map((t, i) => {
+      const punto = podcasts.puntoDe(t.id);
+      const nota = [fecha(t.fecha), punto ? `Continuar en ${fmt(punto)}` : ''].filter(Boolean).join(' · ');
+      return trackRow({ ...t, artist: nota || t.artist }, i, k);
+    }).join('')}</ul>`) : empty('podcast', 'Sin episodios disponibles', 'Este podcast no ofrece episodios de audio públicos.'));
+}
+
+async function vMixes() {
+  setTitulo('Mixes');
+  view.innerHTML = `<h1 class="page-title">Mixes</h1><p class="note" style="margin-bottom:18px">Se renuevan cada día con música de Audius. Puede descargarlos para escucharlos sin conexión.</p>${mixGrid()}`;
+}
+async function vMix(tok, id) {
+  const m = mixes.mixDe(id);
+  if (!m) { location.hash = '#/mixes'; return; }
+  const tracks = await mixes.cargarMix(id);
+  if (!vigente(tok)) return;
+  const [, nombre, desc, color] = m;
+  setTitulo(nombre);
+  const k = reg(tracks, `Mix: ${nombre}`);
+  view.innerHTML = `<header class="coll-head"><div class="coll-art gen" style="background:linear-gradient(135deg, ${color}, color-mix(in srgb, ${color} 50%, #000))" aria-hidden="true">${icon('note')}</div>
+      <div class="coll-info"><p class="eyebrow">Mix de hoy</p><h1>${esc(nombre)}</h1><p>${esc(desc)} · ${tracks.length} canciones</p>
+      ${tracks.length ? collActions(k, `<button class="btn ghost" data-action="download-all" data-list="${k}">${icon('download')}Descargar</button><button class="btn ghost" data-action="save-list" data-list="${k}">${icon('plus')}Guardar en mis listas</button>`) : ''}</div></header>${
+    tracks.length ? trackList(tracks, k, { num: true }) : empty('note', 'El mix está vacío', 'Inténtelo de nuevo más tarde.')}`;
+}
+document.addEventListener('submit', (e) => {
+  const f = e.target.closest('[data-form="aire"]');
+  if (!f) return;
+  e.preventDefault();
+  const q = f.elements.q.value.trim();
+  location.hash = `#/${f.dataset.tipo}` + (q ? '?q=' + encodeURIComponent(q) : '');
+});
+document.addEventListener('change', (e) => {
+  if (e.target.id !== 'radio-pais') return;
+  const g = e.target.dataset.genero;
+  location.hash = '#/radio?' + new URLSearchParams({ p: e.target.value, ...(g ? { g } : {}) });
+});
 
 async function vArtista(tok, id) {
   const [a, tracks] = await Promise.all([api.artist(decodeURIComponent(id)), api.artistTracks(decodeURIComponent(id))]);
@@ -400,7 +517,7 @@ async function vBiblioteca(tok, tab = 'canciones') {
       `<button class="btn ghost" data-action="download-all" data-list="{k}">${icon('download')}Descargar todo</button>`);
   } else if (tab === 'listas') {
     const pls = store.state.playlists;
-    html += `<div class="lib-tools"><button class="btn primary" data-action="new-playlist">${icon('plus')}Nueva lista</button></div>`;
+    html += `<div class="lib-tools"><button class="btn primary" data-action="new-playlist">${icon('plus')}Nueva lista</button><button class="btn ghost" data-action="import-list">${icon('upload')}Importar de Spotify o Deezer</button></div>`;
     html += pls.length ? `<ul class="pl-grid">${pls.map((p) => linkCard(`#/mi-lista/${p.id}`, mosaico(p.tracks), p.name, `${p.tracks.length} canciones`)).join('')}</ul>`
       : empty('library', 'Crea tu primera lista', 'Reúne tus canciones favoritas para cada momento.');
   } else if (tab === 'descargas') {
@@ -454,10 +571,19 @@ function syncTrack() {
   $$('.js-from').forEach((e) => (e.textContent = player.context || 'Sonora'));
   $('.pl-now').setAttribute('aria-label', t ? `Abrir reproducción: ${t.title}, de ${t.artist}` : 'Abrir la canción en reproducción');
   $$('.row').forEach((r) => r.classList.toggle('is-current', r.dataset.id === t?.id));
+  const vivo = !!t?.vivo;
+  $$('.js-seek').forEach((r) => { r.disabled = vivo; });
+  onda.preparar(t, pintarOnda);
   syncLike();
   syncDescargaActual();
   syncTime();
 }
+function pintarOnda() {
+  if (!$('#np').open || !store.state.settings.onda) return;
+  const d = player.duration;
+  onda.pintar($('.js-onda'), arrastrando ? $('#np .js-seek').value / 1000 : d ? player.time / d : 0, !!player.current?.vivo);
+}
+addEventListener('resize', () => requestAnimationFrame(pintarOnda));
 function syncState() {
   const on = player.playing;
   $$('.js-play').forEach((b) => {
@@ -481,7 +607,10 @@ function syncTime() {
     $$('.js-cur').forEach((e) => (e.textContent = fmt(c)));
     $$('.js-remain').forEach((e) => (e.textContent = '-' + fmt(d - c)));
   }
-  $$('.js-dur').forEach((e) => (e.textContent = fmt(d)));
+  const vivo = !!player.current?.vivo;
+  $$('.js-dur').forEach((e) => (e.textContent = vivo ? 'En vivo' : fmt(d)));
+  if (vivo) $$('.js-remain').forEach((e) => (e.textContent = 'En vivo'));
+  pintarOnda();
   const f = $('.js-fill');
   if (f) f.style.width = d ? (c / d) * 100 + '%' : '0';
 }
@@ -535,7 +664,7 @@ player.addEventListener('track', () => {
   const t = player.current;
   syncTrack();
   cargarLetra(t);
-  if (!restaurando) { store.addRecent(t); anunciar(`Reproduciendo ${t.title}, de ${t.artist}`); }
+  if (!restaurando && t.source !== 'pendiente') { store.addRecent(t); anunciar(`Reproduciendo ${t.title}, de ${t.artist}`); }
   pintarCola();
   guardarSesion();
 });
@@ -593,6 +722,7 @@ let panel = 'art';
 
 async function cargarLetra(t) {
   if (!t) return;
+  if (esHablado(t)) { ly = { track: t, status: t.source, lines: [] }; pintarLetra(); return; }
   ly = { track: t, status: 'loading', lines: [] };
   pintarLetra();
   let r;
@@ -618,6 +748,8 @@ function pintarLetra() {
     case 'plain': box.innerHTML = `<div class="lyrics-plain">${esc(ly.plain)}</div><p class="lyrics-src">Letra sin sincronizar.</p>`; break;
     case 'instrumental': box.innerHTML = nota('note', 'Canción instrumental', 'Esta canción no tiene letra.'); break;
     case 'offline': box.innerHTML = nota('offline', 'Sin conexión', 'Conéctate para buscar la letra. Las canciones descargadas guardan la suya.'); break;
+    case 'radio': box.innerHTML = nota('radio', 'Radio en vivo', 'Las emisoras no tienen letra sincronizada.'); break;
+    case 'podcast': box.innerHTML = nota('podcast', 'Podcast', 'Los episodios no tienen letra.'); break;
     case 'idle': box.innerHTML = nota('lyrics', 'Reproduce una canción para ver su letra.'); break;
     default: box.innerHTML = nota('lyrics', 'No encontramos la letra de esta canción', 'Las letras provienen de una base abierta y no todas las canciones la tienen.');
   }
@@ -702,6 +834,7 @@ function pintarKaraoke(i, t) {
 
 function abrirKaraoke() {
   if (!player.current) return aviso('Elige una canción para cantar.');
+  if (esHablado(player.current)) return aviso('El karaoke está disponible con canciones, no con radio ni podcasts.');
   const k = $('#karaoke');
   if (!k.dataset.size) k.dataset.size = 'm';
   if ($('#np').open) $('#np').close();
@@ -762,6 +895,7 @@ function abrirNP(p) {
   const np = $('#np');
   setPanel(p || (matchMedia('(min-width: 821px)').matches && ly.status === 'synced' ? 'lyrics' : 'art'));
   if (!np.open) np.showModal();
+  pintarOnda();
   recolocar();
   lyIdx = -2;
   kick();
@@ -786,7 +920,7 @@ function pintarCola() {
       <button class="row-play" ${actual ? 'data-action="toggle"' : `data-action="q-jump" data-pos="${pos}"`} aria-label="${actual ? 'Reproducir o pausar' : 'Saltar a'} ${esc(t.title)}, de ${esc(t.artist)}">
         <img class="row-art" src="${esc(artOf(t, 's'))}" alt="" loading="lazy">
         <span class="row-meta"><span class="row-title">${esc(t.title)}</span><span class="row-artist">${esc(t.artist)}</span></span>
-      </button><span class="row-dur" aria-hidden="true">${fmt(t.duration)}</span>
+      </button><span class="row-dur" aria-hidden="true">${duracion(t)}</span>
       ${actual ? '' : `<button class="icon-btn" data-action="q-remove" data-pos="${pos}" aria-label="Quitar ${esc(t.title)} de la cola">${icon('close')}</button>`}
     </li>`;
   box.innerHTML = `<h3>Reproduciendo</h3><ul class="tracks">${fila(cur, player.pos, true)}</ul>
@@ -802,8 +936,9 @@ function aviso(msg) {
   const el = document.createElement('div');
   el.className = 'toast';
   el.textContent = msg;
+  while (cont.children.length > 1) cont.firstChild.remove(); // nunca más de dos a la vez
   cont.appendChild(el);
-  setTimeout(() => el.remove(), 3600);
+  setTimeout(() => el.remove(), Math.max(3600, msg.length * 55));
 }
 
 let menuCtx = null;
@@ -821,7 +956,8 @@ function abrirMenu(btn, t, opts = {}) {
       : dl ? ['del-dl', 'Eliminar descarga', 'trash']
       : fuentes.fuente(t)?.descargable ? ['dl', 'Descargar para sin conexión', 'download'] : null,
     t.artistId ? ['artist', 'Ir al artista', 'user'] : null,
-    ['sing', 'Cantar en karaoke', 'mic'],
+    t.podcastId ? ['podcast', 'Ir al podcast', 'podcast'] : null,
+    esHablado(t) ? null : ['sing', 'Cantar en karaoke', 'mic'],
     opts.pl ? ['rm-pl', 'Quitar de esta lista', 'close'] : null,
   ].filter(Boolean);
   m.innerHTML = `<div class="menu-title">${esc(t.title)}</div>` + items.map(([id, label, ic]) =>
@@ -869,6 +1005,7 @@ async function accionMenu(id) {
     case 'dl': descargar(t); break;
     case 'del-dl': eliminarDescarga(t); break;
     case 'artist': $('#np').open && $('#np').close(); location.hash = '#/artista/' + encodeURIComponent(t.artistId); break;
+    case 'podcast': $('#np').open && $('#np').close(); location.hash = '#/podcast/' + t.podcastId; break;
     case 'sing': if (player.current?.id !== t.id) player.playList([t], 0, 'Karaoke'); abrirKaraoke(); break;
     case 'rm-pl': {
       const p = store.playlist(opts.pl);
@@ -928,9 +1065,11 @@ function ajustes() {
     <div class="field"><span class="lbl" id="lbl-theme">Apariencia</span>${seg('theme', s.theme, [['auto', 'Automática'], ['dark', 'Oscura'], ['light', 'Clara']])}</div>
     <div class="field"><span class="lbl" id="lbl-lyricSize">Tamaño de las letras</span>${seg('lyricSize', s.lyricSize, [['s', 'Pequeño'], ['m', 'Mediano'], ['l', 'Grande'], ['xl', 'Muy grande']])}</div>
     <div class="field"><span class="lbl" id="lbl-motion">Animaciones</span>${seg('motion', s.motion, [['auto', 'Según el sistema'], ['reduce', 'Reducidas']])}</div>
+    <div class="field"><span class="lbl" id="lbl-portada">Pantalla de reproducción</span>${seg('portada', s.portada, [['caratula', 'Carátula'], ['vinilo', 'Vinilo']])}</div>
+    <label class="switch">Mostrar la onda de la canción<input type="checkbox" name="onda" ${s.onda ? 'checked' : ''}></label>
     <label class="switch">Alto contraste<input type="checkbox" name="contrast" ${s.contrast ? 'checked' : ''}></label>
     <div class="field"><span class="lbl">Fuentes de música</span>
-      <p class="note-sm">Audius y la música importada están siempre activas.${subsonic.configurada() ? ` Servidor personal: <strong>${esc(subsonic.datos().nombre)}</strong> en ${esc(subsonic.datos().url)}.` : ''}</p>
+      <p class="note-sm">Audius, la radio, los podcasts y la música importada están siempre activos.${subsonic.configurada() ? ` Servidor personal: <strong>${esc(subsonic.datos().nombre)}</strong> en ${esc(subsonic.datos().url)}.` : ''}</p>
       <div><button type="button" class="btn ghost" data-action="server">${subsonic.configurada() ? 'Cambiar o desconectar servidor' : 'Conectar servidor personal'}</button></div>
       <p class="note-sm">YouTube: ${youtube.configurada() ? 'búsqueda activa con su clave.' : 'pegue un enlace en Buscar para reproducirlo; con una clave gratuita también puede buscar.'}</p>
       <div><button type="button" class="btn ghost" data-action="yt-key">${youtube.configurada() ? 'Cambiar o quitar la clave de YouTube' : 'Activar la búsqueda en YouTube'}</button></div></div>
@@ -1007,6 +1146,11 @@ function aplicarAjustes() {
   h.dataset.lyric = s.lyricSize;
   h.classList.toggle('reduce-motion', s.motion === 'reduce');
   h.classList.toggle('hc', !!s.contrast);
+  $('#np').classList.toggle('vinilo', s.portada === 'vinilo');
+  $('#np').classList.toggle('con-onda', !!s.onda);
+  $$('.js-vinilo').forEach((b) => b.setAttribute('aria-pressed', s.portada === 'vinilo'));
+  pintarOnda();
+  recolocar();
   $('meta[name="theme-color"]').content = oscuro ? '#0b0b0f' : '#ffffff';
 }
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', aplicarAjustes);
@@ -1048,14 +1192,15 @@ async function descargar(t, silencioso = false) {
     const audio = new Blob(partes, { type: r.headers.get('content-type') || 'audio/mpeg' });
     let art = null;
     try { const ra = await fetch(t.art || t.artLarge); if (ra.ok) art = await ra.blob(); } catch { /* sin portada */ }
-    await Ly.buscar(t).catch(() => null);
+    if (!esHablado(t)) await Ly.buscar(t).catch(() => null);
     await media.put({ id: t.id, kind: 'download', meta: limpiar(t), audio, art, size: audio.size, at: Date.now() });
     downloaded.add(t.id);
     if (art) artUrls.set(t.id, URL.createObjectURL(art));
     if (!silencioso) aviso(`«${t.title}» ya está disponible sin conexión.`);
     return true;
   } catch {
-    aviso(`No se pudo descargar «${t.title}».`);
+    if (t.source === 'podcast' && !silencioso) ofrecerArchivo(t);
+    else aviso(`No se pudo descargar «${t.title}».`);
     return false;
   } finally {
     downloading.delete(t.id);
@@ -1063,7 +1208,14 @@ async function descargar(t, silencioso = false) {
     marcarDescargadas();
   }
 }
+// Algunos servidores de podcasts no permiten guardar desde otra página: se ofrece abrir el archivo original.
+async function ofrecerArchivo(t) {
+  await dialogo(`<form method="dialog"><h2>Este podcast no permite guardarse desde Sonora</h2>
+    <p>Puede abrir el archivo en otra pestaña, guardarlo en su dispositivo y traerlo con «Importar música».</p>
+    <div class="actions"><button class="btn ghost" value="cancel">Cerrar</button><a class="btn primary" href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">Abrir el archivo</a></div></form>`);
+}
 async function descargarTodas(tracks) {
+  if (!tracks.some((t) => fuentes.fuente(t)?.descargable || downloaded.has(t.id))) return aviso('Estas canciones proceden de fuentes que no permiten descargas.');
   const pend = tracks.filter((t) => fuentes.fuente(t)?.descargable && !downloaded.has(t.id));
   if (!pend.length) return aviso('Todo ya está descargado.');
   aviso(`Descargando ${pend.length} canciones…`);
@@ -1092,6 +1244,56 @@ async function eliminarDescarga(t) {
   syncDescargaActual();
   aviso(local ? 'Eliminada de este equipo.' : 'Descarga eliminada.');
   if (/^#\/biblioteca\/(descargas|equipo)/.test(location.hash)) enrutar();
+}
+
+/* ---------- Listas de otras aplicaciones ---------- */
+player.localizar = (t) => importador.localizar(t).then((r) => {
+  if (!r && !youtube.configurada()) throw new Error('no está en sus fuentes; con la clave de YouTube (Ajustes) Sonora puede encontrarla');
+  return r;
+});
+player.puntoInicial = (t) => (t.source === 'podcast' ? podcasts.puntoDe(t.id) : 0);
+let ultimoPunto = 0;
+player.addEventListener('time', () => {
+  const t = player.current;
+  if (t?.source !== 'podcast' || player.time < 1 || Date.now() - ultimoPunto < 4000) return;
+  ultimoPunto = Date.now();
+  podcasts.recordarPunto(t.id, player.time, player.duration);
+});
+player.addEventListener('resuelta', ({ detail: { de, a } }) => {
+  store.reemplazar(de.id, a);
+  for (const l of lists.values()) l.tracks.forEach((x, i) => { if (x.id === de.id) l.tracks[i] = a; });
+  $$('.row[data-id]').forEach((r) => {
+    if (r.dataset.id !== de.id) return;
+    r.dataset.id = a.id;
+    const c = $('[data-like-id]', r);
+    if (c) c.dataset.likeId = a.id;
+  });
+});
+
+async function importarLista() {
+  const r = await dialogo(`<form method="dialog" data-form="lista"><h2>Importar listas</h2>
+    <p class="note-sm"><strong>Spotify:</strong> entre a exportify.net, exporte su lista y elija aquí el archivo CSV o ZIP. <strong>Deezer:</strong> pegue el enlace de una lista pública.</p>
+    <div class="field"><label for="imp-file">Archivo CSV, ZIP o TXT</label><input id="imp-file" type="file" accept=".csv,.zip,.txt,text/csv,text/plain,application/zip" multiple></div>
+    <div class="field"><label for="imp-txt">Enlace de Deezer o texto, una canción por línea</label><textarea id="imp-txt" rows="5" spellcheck="false" placeholder="Artista - Título"></textarea></div>
+    <p class="note-sm">Se importan los nombres, no el audio. Al reproducir cada canción, Sonora la busca en su música guardada, su servidor, Audius y, si activó la clave, YouTube.</p>
+    <div class="actions"><button class="btn ghost" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" value="ok">Importar</button></div></form>`);
+  if (r !== 'ok') return;
+  const archivos = [...$('#imp-file').files], texto = $('#imp-txt').value.trim();
+  if (!archivos.length && !texto) return aviso('Elija un archivo o escriba la lista.');
+  aviso('Importando…');
+  try {
+    const listas = [];
+    for (const f of archivos) listas.push(...await importador.desdeArchivo(f));
+    if (/^https?:\/\/\S*deezer\.com\//i.test(texto)) listas.push(...await importador.desdeDeezer(texto));
+    else if (/^https?:\/\//i.test(texto)) throw new Error('Ese enlace no se admite. Use uno de Deezer, o exporte la lista de Spotify con Exportify.');
+    else if (texto) listas.push({ nombre: 'Lista importada', pistas: importador.leerTexto(texto) });
+    const n = listas.reduce((s, l) => s + l.pistas.length, 0);
+    if (!n) throw new Error('No se encontraron canciones en el archivo.');
+    const creadas = listas.map((l) => store.importarLista(l.nombre, l.pistas));
+    aviso(`${n} canciones importadas en ${creadas.length === 1 ? `«${creadas[0].name}»` : creadas.length + ' listas'}.`);
+    const destino = creadas.length === 1 ? '#/mi-lista/' + creadas[0].id : '#/biblioteca/listas';
+    if (location.hash === destino) enrutar(); else location.hash = destino;
+  } catch (e) { aviso(e.message); }
 }
 
 const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h.toString(36); };
@@ -1176,7 +1378,7 @@ document.addEventListener('click', (e) => {
     }
     case 'vocals': {
       const on = !player.vocalReduction;
-      if (on && player.esVideo) aviso('«Quitar voz» no está disponible con videos de YouTube: su audio no puede procesarse.');
+      if (on && player.motor !== 'audio') aviso('«Quitar voz» no está disponible con este audio: su fuente no permite procesarlo.');
       else if (!player.setVocalReduction(on)) aviso('Este navegador no permite quitar la voz.');
       else aviso(on ? 'Voz principal atenuada. Funciona mejor con mezclas en estéreo.' : 'Voz restaurada.');
       break;
@@ -1215,6 +1417,15 @@ document.addEventListener('click', (e) => {
         <div class="actions"><button class="btn ghost" value="cancel">Cancelar</button><button class="btn primary" value="ok">Eliminar</button></div></form>`);
       if (r === 'ok') { store.deletePlaylist(p.id); aviso('Lista eliminada.'); location.hash = '#/biblioteca/listas'; }
     })(); break;
+    case 'import-list': importarLista(); break;
+    case 'seguir': {
+      const on = store.alternarPodcast(podActual);
+      b.setAttribute('aria-pressed', on);
+      b.textContent = on ? 'Siguiendo' : 'Seguir';
+      aviso(on ? `Ahora sigues «${podActual.name}».` : 'Dejaste de seguir el podcast.');
+      break;
+    }
+    case 'vinilo': store.setSetting('portada', store.state.settings.portada === 'vinilo' ? 'caratula' : 'vinilo'); aplicarAjustes(); break;
     case 'import': $('#file-import').click(); break;
     case 'settings': ajustes(); break;
     case 'server': servidor(); break;
@@ -1235,6 +1446,7 @@ document.addEventListener('input', (e) => {
     const d = player.duration;
     const s = (r.value / 1000) * d;
     r.style.setProperty('--p', r.value / 10 + '%');
+    pintarOnda();
     $$('.js-cur').forEach((x) => (x.textContent = fmt(s)));
     $$('.js-remain').forEach((x) => (x.textContent = '-' + fmt(d - s)));
   } else {

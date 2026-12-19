@@ -23,6 +23,15 @@ Abrir http://localhost:5180. En Chrome o Edge, el icono «Instalar» de la barra
   Letras sincronizadas y karaoke funcionan igual; los títulos se limpian («Official Video», «VEVO», «- Topic»).
 - **Compartir hacia Sonora** (`share_target` en el manifiesto): con la app instalada en Android, «Compartir» en YouTube
   ofrece Sonora y la canción empieza a sonar. Si se comparte texto sin enlace de YouTube, se busca ese texto.
+- **Radio del mundo** (`js/radio.js`): directorio abierto Radio Browser, con búsqueda por nombre, país y género.
+- **Podcasts** (`js/podcasts.js`): populares, búsqueda y episodios del directorio de Apple; se pueden seguir y cada
+  episodio se retoma donde se dejó. La descarga depende de que el servidor del podcast la permita.
+- **Mixes** (`js/mixes.js`): nueve mixes por ánimo y actividad que se renuevan cada día, más un «Mix del día» según lo escuchado.
+- **Importar listas** (`js/importar.js`, Biblioteca → Listas): CSV o ZIP de Exportify (Spotify), enlaces públicos de Deezer
+  o texto «Artista - Título». Se importan los nombres; cada canción se localiza al reproducirla en la música guardada,
+  el servidor personal, Audius y, con clave, YouTube.
+- **Vinilo y onda** (`js/onda.js`): disco giratorio opcional y onda en la pantalla de reproducción. La onda es la real
+  en canciones descargadas o importadas, y decorativa en las demás.
 - **Letras**: LRCLIB (letras sincronizadas por línea y, cuando existen, por palabra). Se guardan en caché.
 - **Karaoke**: pantalla completa con relleno progresivo de cada línea, cuenta regresiva en los silencios,
   tres tamaños de texto y «Quitar voz» (cancelación del canal central conservando los graves).
@@ -54,6 +63,7 @@ Abrir http://localhost:5180. En Chrome o Edge, el icono «Instalar» de la barra
 
 ## Límites conocidos
 
+- Radio: sólo emisoras HTTPS y sin HLS. Radio y podcasts no admiten «Quitar voz» ni karaoke.
 - El catálogo es de artistas independientes. La música de las grandes disqueras exige licencias
   comerciales (como las de Spotify o Apple Music); no hay API pública que la permita transmitir.
   Para escuchar esa música se puede importar desde archivos propios.
@@ -83,4 +93,3 @@ actualiza el sitio en uno o dos minutos; al publicar cambios, suba `VERSION` en 
 ## Siguientes pasos
 
 1. Empaquetar para tiendas si se desea: Android con Capacitor (APK/AAB) y Windows con Tauri o Electron.
-2. Radio en vivo (directorio abierto de estaciones).

@@ -1,9 +1,10 @@
 // Trabajador de servicio: la app abre sin conexión y las portadas vistas quedan en caché.
-const VERSION = 'sonora-v5';
+const VERSION = 'sonora-v6';
 const PORTADAS = 'sonora-portadas-v1';
 const BASE = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/api.js', 'js/db.js', 'js/store.js', 'js/player.js', 'js/lyrics.js', 'js/tags.js', 'js/fuentes.js', 'js/subsonic.js', 'js/youtube.js', 'js/md5.js',
+  'js/radio.js', 'js/podcasts.js', 'js/mixes.js', 'js/importar.js', 'js/onda.js',
   'icons/icon.svg', 'icons/maskable.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png',
 ];
 

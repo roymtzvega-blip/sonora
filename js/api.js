@@ -77,6 +77,7 @@ const pistas = (lista) => (lista || []).filter(disponible).map(normTrack);
 
 export const trending = (genre, limit = 30) => pedir('/tracks/trending', { genre, time: 'week', limit }).then(pistas);
 export const searchTracks = (q, limit = 40) => pedir('/tracks/search', { query: q, limit }).then(pistas);
+export const porAnimo = ({ mood, genre, limit = 40 }) => pedir('/tracks/search', { mood, genre, sort_method: 'popular', limit }).then(pistas);
 export const searchArtists = (q) => pedir('/users/search', { query: q, limit: 12 }).then((a) => a.map(normUser));
 export const artist = (id) => pedir('/users/' + encodeURIComponent(id)).then(normUser);
 export const artistTracks = (id) => pedir(`/users/${encodeURIComponent(id)}/tracks`, { limit: 50 }).then(pistas);

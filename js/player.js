@@ -15,9 +15,9 @@ const barajar = (a) => {
 class Reproductor extends EventTarget {
   constructor() {
     super();
-    const a = (this.audio = new Audio());
-    a.preload = 'auto';
-    a.crossOrigin = 'anonymous';
+    this.audio = new Audio();
+    this.audio.crossOrigin = 'anonymous';
+    this.directo = new Audio(); // radio y podcasts: muchos servidores no conceden CORS
     this.q = [];      // orden de reproducción actual
     this.orig = [];   // orden original (para desactivar el aleatorio)
     this.pos = -1;
@@ -27,26 +27,36 @@ class Reproductor extends EventTarget {
     this.objUrl = null;
     this.errores = 0;
     this.vocalReduction = false;
-    this.motor = 'audio'; // audio | youtube
+    this.motor = 'audio'; // audio | directo | youtube
+    this.localizar = null; // (pista importada) → pista reproducible; lo aporta la interfaz
+    this.puntoInicial = null; // (pista) → segundo donde retomar
     this.yt = null;
 
-    a.addEventListener('ended', () => this.next(false));
-    a.addEventListener('timeupdate', () => { this.emit('time'); this.posicionSistema(); });
-    a.addEventListener('loadedmetadata', () => this.emit('time'));
-    a.addEventListener('durationchange', () => this.emit('time'));
-    a.addEventListener('play', () => { this.errores = 0; this.emit('state'); });
-    a.addEventListener('pause', () => this.emit('state'));
-    a.addEventListener('waiting', () => this.emit('buffering', true));
-    a.addEventListener('playing', () => this.emit('buffering', false));
-    a.addEventListener('volumechange', () => this.emit('volume'));
-    a.addEventListener('error', () => { if (this.motor === 'audio') this.alFallar(); });
+    for (const [motor, a] of [['audio', this.audio], ['directo', this.directo]]) {
+      a.preload = 'auto';
+      const oir = (ev, fn) => a.addEventListener(ev, () => { if (this.motor === motor) fn(); });
+      oir('ended', () => {
+        if (!this.current?.vivo) return this.next(false);
+        this.emit('state');
+        this.emit('notice', 'La emisora interrumpió la transmisión.');
+      });
+      oir('timeupdate', () => { this.emit('time'); this.posicionSistema(); });
+      oir('loadedmetadata', () => this.emit('time'));
+      oir('durationchange', () => this.emit('time'));
+      oir('play', () => this.emit('state'));
+      oir('pause', () => this.emit('state'));
+      oir('waiting', () => this.emit('buffering', true));
+      oir('playing', () => { this.errores = 0; this.emit('buffering', false); });
+      oir('error', () => this.alFallar());
+    }
+    this.audio.addEventListener('volumechange', () => this.emit('volume'));
     this.controlesSistema();
   }
 
   emit(tipo, detail) { this.dispatchEvent(new CustomEvent(tipo, { detail })); }
   get current() { return this.q[this.pos] || null; }
-  get playing() { return this.motor === 'youtube' ? !!this.yt && !this.yt.paused : !this.audio.paused && !this.audio.ended; }
-  get eng() { return this.motor === 'youtube' && this.yt ? this.yt : this.audio; }
+  get playing() { return this.motor === 'youtube' ? !!this.yt && !this.yt.paused : !this.eng.paused && !this.eng.ended; }
+  get eng() { return this.motor === 'youtube' && this.yt ? this.yt : this.motor === 'directo' ? this.directo : this.audio; }
   get time() { return this.eng.currentTime || 0; }
   get duration() { const d = this.eng.duration; return isFinite(d) && d > 0 ? d : (this.current?.duration || 0); }
   get volume() { return this.audio.volume; }
@@ -115,9 +125,35 @@ class Reproductor extends EventTarget {
     this.emit('queue');
   }
 
+  vaciar(a) {
+    a.pause();
+    if (a.getAttribute('src')) { a.removeAttribute('src'); a.load(); }
+  }
+
+  // Una canción importada se busca en las fuentes activas y ocupa su lugar en la cola.
+  async resolver(t, desde) {
+    this.eng.pause();
+    this.emit('track', t);
+    this.emit('queue');
+    this.emit('notice', `Buscando «${t.title}»…`);
+    let r = null, motivo = '';
+    try { r = await this.localizar?.(t); } catch (e) { motivo = e.message; }
+    if (t !== this.current) return;
+    if (!r) return this.alFallar(motivo || 'no está en sus fuentes activas', true);
+    for (const l of [this.q, this.orig]) l.forEach((x, i) => { if (x === t) l[i] = r; });
+    this.emit('resuelta', { de: t, a: r });
+    return this.cargar(true, desde);
+  }
+
   async cargar(reproducir, desde = 0) {
     const t = this.current;
     if (!t) return;
+    if (t.source === 'pendiente') {
+      if (reproducir) return this.resolver(t, desde);
+      this.emit('track', t);
+      this.emit('queue');
+      return;
+    }
     const f0 = fuente(t);
     if (f0?.video) {
       if (!navigator.onLine) {
@@ -125,8 +161,8 @@ class Reproductor extends EventTarget {
         if (this.upNext.length) { this.pos++; return this.cargar(reproducir); }
         return;
       }
-      this.audio.pause();
-      if (this.audio.getAttribute('src')) { this.audio.removeAttribute('src'); this.audio.load(); }
+      this.vaciar(this.audio);
+      this.vaciar(this.directo);
       if (this.vocalReduction) this.setVocalReduction(false);
       this.motor = 'youtube';
       const yt = this.motorVideo();
@@ -141,6 +177,7 @@ class Reproductor extends EventTarget {
     if (this.motor === 'youtube') { this.yt?.detener(); this.motor = 'audio'; this.emit('engine'); }
     if (this.objUrl) { URL.revokeObjectURL(this.objUrl); this.objUrl = null; }
     let src = null;
+    let directo = false;
     try {
       const rec = await media.get(t.id);
       if (rec?.audio) src = this.objUrl = URL.createObjectURL(rec.audio);
@@ -150,14 +187,21 @@ class Reproductor extends EventTarget {
       if (!f || !navigator.onLine) {
         this.emit('notice', 'Sin conexión: esta canción no está descargada.');
         if (this.upNext.length) { this.pos++; return this.cargar(reproducir); }
-        this.audio.pause();
+        this.eng.pause();
         return;
       }
       src = f.urlAudio(t);
+      directo = !!f.directo;
     }
     if (t !== this.current) return; // otra pista se pidió mientras tanto
-    this.audio.src = src;
-    if (desde > 0) this.audio.addEventListener('loadedmetadata', () => { this.audio.currentTime = desde; }, { once: true });
+    this.motor = directo ? 'directo' : 'audio';
+    this.vaciar(directo ? this.audio : this.directo);
+    if (directo && this.vocalReduction) this.setVocalReduction(false);
+    const a = this.eng;
+    a.preload = t.vivo && !reproducir ? 'none' : 'auto';
+    a.src = src;
+    const ini = t.vivo ? 0 : desde || this.puntoInicial?.(t) || 0;
+    if (ini > 0) a.addEventListener('loadedmetadata', () => { if (t === this.current) a.currentTime = ini; }, { once: true });
     this.metadatosSistema(t);
     this.emit('track', t);
     this.emit('queue');
@@ -166,9 +210,12 @@ class Reproductor extends EventTarget {
 
   play() {
     if (!this.current) return;
+    if (this.current.source === 'pendiente') return this.cargar(true);
     if (this.motor === 'youtube') return this.yt.play();
     if (this.ctx?.state === 'suspended') this.ctx.resume();
-    this.audio.play().catch((e) => {
+    // Una emisora en pausa se reanuda en el momento actual de la transmisión, no en el que se detuvo.
+    if (this.current.vivo && this.directo.paused && this.directo.currentTime > 0) this.directo.src = this.current.url;
+    this.eng.play().catch((e) => {
       if (e.name === 'NotAllowedError') this.emit('state');
     });
   }
@@ -185,14 +232,16 @@ class Reproductor extends EventTarget {
   }
 
   prev() {
-    if (this.time > 3 || this.pos <= 0) { this.eng.currentTime = 0; return; }
+    const vivo = this.current?.vivo;
+    if (vivo && this.pos <= 0) return;
+    if (!vivo && (this.time > 3 || this.pos <= 0)) { this.eng.currentTime = 0; return; }
     this.pos--;
     this.cargar(true);
   }
 
   seek(seg) {
     const d = this.duration;
-    if (!d) return;
+    if (!d || this.current?.vivo) return;
     this.eng.currentTime = Math.max(0, Math.min(d - 0.1, seg));
     this.emit('time');
   }
@@ -201,10 +250,13 @@ class Reproductor extends EventTarget {
   setVolume(v) {
     this.audio.volume = Math.max(0, Math.min(1, v));
     this.audio.muted = false;
+    this.directo.volume = this.audio.volume;
+    this.directo.muted = false;
     this.yt?.setVolumen(this.audio.volume, false);
   }
   toggleMute() {
     this.audio.muted = !this.audio.muted;
+    this.directo.muted = this.audio.muted;
     this.yt?.setVolumen(this.audio.volume, this.audio.muted);
     if (this.motor === 'youtube') this.emit('volume');
   }
@@ -229,8 +281,8 @@ class Reproductor extends EventTarget {
     this.emit('mode');
   }
 
-  alFallar(motivo = '') {
-    if (!this.current || (this.motor === 'audio' && !this.audio.getAttribute('src'))) return;
+  alFallar(motivo = '', forzar = false) {
+    if (!this.current || (!forzar && this.motor !== 'youtube' && !this.eng.getAttribute('src'))) return;
     this.errores++;
     this.emit('notice', 'No se pudo reproducir «' + this.current.title + '»' + (motivo ? ': ' + motivo : '') + '.');
     if (this.errores < 4 && this.upNext.length) setTimeout(() => this.next(true), 800);
@@ -275,7 +327,7 @@ class Reproductor extends EventTarget {
   }
 
   setVocalReduction(on) {
-    if (on && this.motor === 'youtube') return false;
+    if (on && this.motor !== 'audio') return false;
     if (on && !this.grafo()) return false;
     if (!this.ctx) return false;
     if (this.ctx.state === 'suspended') this.ctx.resume();

@@ -1,13 +1,14 @@
 // Estado persistente del usuario: me gusta, listas, recientes y ajustes.
 import { kv } from './db.js';
 
-const CLAVES = ['liked', 'playlists', 'recent', 'settings'];
+const CLAVES = ['liked', 'playlists', 'recent', 'podcasts', 'settings'];
 
 const state = {
   liked: [],
   playlists: [],
   recent: [],
-  settings: { theme: 'auto', lyricSize: 'm', motion: 'auto', contrast: false, volume: 0.9 },
+  podcasts: [],
+  settings: { theme: 'auto', lyricSize: 'm', motion: 'auto', contrast: false, volume: 0.9, portada: 'caratula', onda: true },
 };
 
 const bus = new EventTarget();
@@ -19,6 +20,7 @@ export const limpiar = (t) => ({
   id: t.id, rid: t.rid, source: t.source, title: t.title, artist: t.artist,
   artistId: t.artistId, duration: t.duration, art: t.art, artSmall: t.artSmall,
   artLarge: t.artLarge, genre: t.genre,
+  ...(t.url ? { url: t.url } : {}), ...(t.vivo ? { vivo: true } : {}), ...(t.podcastId ? { podcastId: t.podcastId } : {}),
 });
 
 export const store = {
@@ -52,6 +54,30 @@ export const store = {
     state.playlists.unshift(p);
     guardar('playlists'); emitir('playlists');
     return p;
+  },
+  importarLista(name, tracks) {
+    const p = { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, tracks: tracks.map(limpiar), created: Date.now() };
+    state.playlists.unshift(p);
+    guardar('playlists'); emitir('playlists');
+    return p;
+  },
+  // Sustituye una referencia importada por la pista que se localizó en una fuente.
+  reemplazar(id, t) {
+    let en = false;
+    for (const p of state.playlists) {
+      const i = p.tracks.findIndex((x) => x.id === id);
+      if (i >= 0) { p.tracks[i] = limpiar(t); en = true; }
+    }
+    if (en) { guardar('playlists'); emitir('playlists'); }
+    const j = state.liked.findIndex((x) => x.id === id);
+    if (j >= 0) { state.liked[j] = limpiar(t); guardar('liked'); emitir('liked'); }
+  },
+  sigue: (id) => state.podcasts.some((p) => p.id === id),
+  alternarPodcast(p) {
+    const on = !store.sigue(p.id);
+    state.podcasts = on ? [{ id: p.id, name: p.name, author: p.author, art: p.art }, ...state.podcasts] : state.podcasts.filter((x) => x.id !== p.id);
+    guardar('podcasts'); emitir('podcasts');
+    return on;
   },
   playlist: (id) => state.playlists.find((p) => p.id === id),
   addToPlaylist(id, t) {
