@@ -72,6 +72,17 @@ function likeBtn(t, extra = '') {
   const on = store.isLiked(t.id);
   return `<button class="icon-btn" data-action="like" ${extra} data-like-id="${esc(t.id)}" aria-pressed="${on}" aria-label="Me gusta: ${esc(t.title)}">${icon(on ? 'heart-fill' : 'heart')}</button>`;
 }
+// Botón de descarga de cada fila; sólo en fuentes que permiten guardar el audio.
+function dlEstado(t) {
+  if (downloading.has(t.id)) return [`<span class="dl-pct">${downloading.get(t.id)}%</span>`, `Descargando ${t.title}`];
+  if (downloaded.has(t.id)) return [icon('check'), `Descargada. Eliminar la descarga de ${t.title}`];
+  return [icon('download'), `Descargar ${t.title}`];
+}
+function dlBtn(t, ref) {
+  if (!fuentes.fuente(t)?.descargable) return '';
+  const [html, txt] = dlEstado(t);
+  return `<button class="icon-btn" data-action="dl-row" ${ref} data-dl-id="${esc(t.id)}" aria-label="${esc(txt)}">${html}</button>`;
+}
 function trackRow(t, i, k, { num = false, pl = '' } = {}) {
   const cur = player.current?.id === t.id;
   const dl = downloaded.has(t.id);
@@ -83,6 +94,7 @@ function trackRow(t, i, k, { num = false, pl = '' } = {}) {
       <span class="row-meta"><span class="row-title">${esc(t.title)}</span><span class="row-artist">${dl ? icon('download') : ''}${esc(t.artist)}</span></span>
     </button>
     <span class="row-dur" aria-hidden="true">${duracion(t)}</span>
+    ${dlBtn(t, ref)}
     ${likeBtn(t, ref)}
     <button class="icon-btn" data-action="menu" ${ref} ${pl ? `data-pl="${esc(pl)}"` : ''} aria-haspopup="menu" aria-label="Más opciones para ${esc(t.title)}">${icon('more')}</button>
   </li>`;
@@ -257,6 +269,7 @@ async function vInicioSinConexion(tok) {
 const genreGrid = (n = 99) => `<div class="genre-grid">${api.GENEROS.slice(0, n).map(([g, es, c]) =>
   `<a class="genre-tile" style="background:linear-gradient(135deg, ${c}, color-mix(in srgb, ${c} 55%, #000))" href="#/genero/${encodeURIComponent(g)}">${esc(es)}</a>`).join('')}</div>`;
 
+let modoBusqueda = 'linea'; // linea | local | videos
 let buscarTok = 0;
 let buscarTimer = 0;
 async function vBuscar(tok, q = '') {
@@ -268,6 +281,7 @@ async function vBuscar(tok, q = '') {
       <label class="sr-only" for="q">Buscar canciones y artistas</label>
       <input id="q" type="search" placeholder="Canciones, artistas, estilos…" value="${esc(q)}" autocomplete="off" enterkeyhint="search" spellcheck="false">
     </form>
+    <div class="chips modos" role="group" aria-label="Dónde buscar">${[['linea', 'En línea'], ['local', 'Sin datos'], ['videos', 'Videos']].map(([m, n]) => `<button class="chip" data-action="modo-busqueda" data-modo="${m}" aria-pressed="${m === modoBusqueda}">${n}</button>`).join('')}</div>
     <div id="search-results" aria-live="off"></div>`;
   $('#q').addEventListener('input', (e) => {
     clearTimeout(buscarTimer);
@@ -286,12 +300,13 @@ async function buscar(q) {
   const t = ++buscarTok;
   q = q.trim();
   if (!q) { box.innerHTML = `<h2 class="shelf-h" style="font-size:22px;font-weight:750">Explorar por género</h2>` + genreGrid(); return; }
-  if (!navigator.onLine) {
+  if (!navigator.onLine || modoBusqueda === 'local') {
     const locales = [...(await mediosDe('download')), ...(await mediosDe('local'))].map((r) => r.meta);
-    const n = q.toLowerCase();
-    const res = locales.filter((x) => (x.title + ' ' + x.artist).toLowerCase().includes(n));
+    const llano = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const n = llano(q);
+    const res = locales.filter((x) => llano(x.title + ' ' + x.artist).includes(n));
     const k = reg(res, 'Resultados');
-    box.innerHTML = res.length ? shelf('En tu música sin conexión', trackList(res, k)) : empty('search', 'Sin resultados sin conexión', 'Busca entre tus descargas o vuelve a conectarte para buscar en el catálogo.');
+    box.innerHTML = res.length ? shelf('En tu música sin conexión', trackList(res, k)) : empty('search', 'Sin resultados sin conexión', 'Aquí sólo aparecen tus descargas y la música importada. Elige «En línea» para buscar en el catálogo.');
     anunciar(`${res.length} resultados`);
     return;
   }
@@ -307,6 +322,18 @@ async function buscar(q) {
       if (t !== buscarTok) return;
       box.innerHTML = empty('search', 'No se pudo abrir el enlace', e.message);
     }
+    return;
+  }
+  if (modoBusqueda === 'videos') {
+    if (!youtube.configurada()) {
+      box.innerHTML = empty('search', 'Activa la búsqueda en YouTube', 'Con una clave gratuita aparecerán aquí los videos de cualquier artista. También puedes pegar un enlace de YouTube.', `<button class="btn primary" data-action="yt-key">Activar la búsqueda en YouTube</button>`);
+      return;
+    }
+    let vs = [], err = '';
+    try { vs = await youtube.buscar(q); } catch (e) { err = e.message; }
+    if (t !== buscarTok) return;
+    box.innerHTML = vs.length ? shelf('Videos de YouTube', trackList(vs, reg(vs, `YouTube: ${q}`))) : empty('search', err ? 'YouTube no respondió' : `Sin videos para «${q}»`, err || 'Prueba con otras palabras.');
+    anunciar(`${vs.length} videos`);
     return;
   }
   const [ts, as, ps, ys, pods, emis] = await Promise.allSettled([api.searchTracks(q), api.searchArtists(q),
@@ -644,6 +671,12 @@ function syncLike() {
   });
 }
 function syncDescargaActual() {
+  $$('[data-dl-id]').forEach((b) => {
+    const x = trackDe(b);
+    if (!x) return;
+    const [html, txt] = dlEstado(x);
+    if (b.getAttribute('aria-label') !== txt || downloading.has(x.id)) { b.innerHTML = html; b.setAttribute('aria-label', txt); }
+  });
   const t = player.current;
   $$('.js-dl-current').forEach((b) => {
     if (!t) return;
@@ -1071,6 +1104,7 @@ function ajustes() {
     <div class="field"><span class="lbl" id="lbl-lyricSize">Tamaño de las letras</span>${seg('lyricSize', s.lyricSize, [['s', 'Pequeño'], ['m', 'Mediano'], ['l', 'Grande'], ['xl', 'Muy grande']])}</div>
     <div class="field"><span class="lbl" id="lbl-motion">Animaciones</span>${seg('motion', s.motion, [['auto', 'Según el sistema'], ['reduce', 'Reducidas']])}</div>
     <div class="field"><span class="lbl" id="lbl-portada">Pantalla de reproducción</span>${seg('portada', s.portada, [['caratula', 'Carátula'], ['vinilo', 'Vinilo']])}</div>
+    <label class="switch">Cola automática: seguir con canciones parecidas<input type="checkbox" name="colaAuto" ${s.colaAuto ? 'checked' : ''}></label>
     <label class="switch">Mostrar la onda de la canción<input type="checkbox" name="onda" ${s.onda ? 'checked' : ''}></label>
     <label class="switch">Alto contraste<input type="checkbox" name="contrast" ${s.contrast ? 'checked' : ''}></label>
     <div class="field"><span class="lbl">Fuentes de música</span>
@@ -1235,6 +1269,7 @@ function marcarDescargadas() {
     const a = $('.row-artist', r);
     const tiene = !!$('.ic', a);
     if (downloaded.has(r.dataset.id) && !tiene) a.insertAdjacentHTML('afterbegin', icon('download'));
+    else if (tiene && !downloaded.has(r.dataset.id)) $('.ic', a).remove();
   });
 }
 async function eliminarDescarga(t) {
@@ -1249,6 +1284,7 @@ async function eliminarDescarga(t) {
   downloaded.delete(t.id);
   if (artUrls.has(t.id)) { URL.revokeObjectURL(artUrls.get(t.id)); artUrls.delete(t.id); }
   syncDescargaActual();
+  marcarDescargadas();
   aviso(local ? 'Eliminada de este equipo.' : 'Descarga eliminada.');
   if (/^#\/biblioteca\/(descargas|equipo)/.test(location.hash)) enrutar();
 }
@@ -1282,6 +1318,23 @@ document.addEventListener('change', (e) => {
   player.aplicarVelocidad();
   syncVelocidad();
 });
+/* ---------- Cola automática ---------- */
+// Al llegar a la última canción se agregan otras del mismo género para que la música no se detenga.
+let extendiendo = false;
+async function extenderCola() {
+  const t = player.current;
+  if (!store.state.settings.colaAuto || extendiendo || restaurando || player.repeat !== 'off' || player.upNext.length || !navigator.onLine) return;
+  if (t?.source !== 'audius' && t?.source !== 'subsonic') return;
+  extendiendo = true;
+  try {
+    const l = t.source === 'subsonic' ? await subsonic.alAzar(20) : await api.trending(t.genre || null, 60);
+    const ya = new Set(player.q.map((x) => x.id));
+    const nuevas = l.filter((x) => !ya.has(x.id)).sort(() => Math.random() - 0.5).slice(0, 15);
+    if (player.current === t && !player.upNext.length && nuevas.length) player.extender(nuevas);
+  } catch { /* la cola termina donde estaba */ } finally { extendiendo = false; }
+}
+player.addEventListener('track', extenderCola);
+
 player.puntoInicial = (t) => (t.source === 'podcast' ? podcasts.puntoDe(t.id) : 0);
 let ultimoPunto = 0;
 player.addEventListener('time', () => {
@@ -1423,6 +1476,12 @@ document.addEventListener('click', (e) => {
       downloaded.has(c.id) ? eliminarDescarga(c) : descargar(c);
       break;
     }
+    case 'dl-row': if (t && !downloading.has(t.id)) downloaded.has(t.id) ? eliminarDescarga(t) : descargar(t); break;
+    case 'modo-busqueda':
+      modoBusqueda = b.dataset.modo;
+      $$('[data-action="modo-busqueda"]').forEach((x) => x.setAttribute('aria-pressed', x === b));
+      buscar($('#q').value);
+      break;
     case 'download-all': if (lista) descargarTodas(lista.tracks); break;
     case 'save-list': (async () => {
       const nombre = await pedirNombre('Guardar en mis listas', lista.label);

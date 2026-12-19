@@ -196,7 +196,7 @@ html[data-theme="light"] .offline-banner { background: #fff4d1; color: #6b4b00; 
 /* ---------- Filas de canciones ---------- */
 .tracks { display: grid; }
 .tracks.two-col { grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); column-gap: 28px; }
-.row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 4px; border-radius: 10px; padding-right: 4px; transition: background .12s; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto auto; align-items: center; gap: 4px; border-radius: 10px; padding-right: 4px; transition: background .12s; }
 .row:hover, .row:focus-within { background: var(--hover); }
 .row-play { display: flex; align-items: center; gap: 12px; min-width: 0; text-align: left; padding: 7px 8px; border-radius: 10px; min-height: 58px; }
 .row-num { width: 22px; text-align: center; color: var(--text-2); font-weight: 650; font-variant-numeric: tabular-nums; flex: none; }
@@ -399,6 +399,10 @@ kbd { font-family: inherit; font-size: 12px; font-weight: 700; background: var(-
 @media (min-width: 821px) { .kar.con-video .kar-stage { padding-right: 380px; } }
 body.con-video #main { padding-bottom: 232px; }
 .pasos { margin: 4px 0 12px 20px; display: grid; gap: 6px; font-size: 14px; line-height: 1.45; }
+
+.modos { margin: 14px 0 22px; }
+.chip[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+.dl-pct { font-size: 11px; font-weight: 800; }
 
 /* ---------- Colores de acento ---------- */
 [data-acento="naranja"] { --accent: #d9480f; --accent-text: #ff922b; }

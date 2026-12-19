@@ -32,6 +32,8 @@ Abrir http://localhost:5180. En Chrome o Edge, el icono «Instalar» de la barra
   el servidor personal, Audius y, con clave, YouTube.
 - **Vinilo y onda** (`js/onda.js`): disco giratorio opcional y onda en la pantalla de reproducción. La onda es la real
   en canciones descargadas o importadas, y decorativa en las demás.
+- **Buscar**: filtros «En línea», «Sin datos» (descargas e importadas) y «Videos» (YouTube); botón de descarga en cada
+  resultado de las fuentes que lo permiten. La **cola automática** sigue con canciones parecidas al terminar (Ajustes).
 - **Velocidad, transición y color**: de 0.5× a 2× sin alterar el tono (botón en la pantalla de reproducción, con valores
   separados para canciones y podcasts); transición gradual de 3 a 12 segundos y seis colores de acento en Ajustes.
 - **Letras**: LRCLIB (letras sincronizadas por línea y, cuando existen, por palabra). Se guardan en caché.

@@ -116,6 +116,13 @@ class Reproductor extends EventTarget {
     this.emit('queue');
   }
 
+  // Agrega varias pistas al final sin interrumpir (cola automática).
+  extender(ts) {
+    this.q.push(...ts);
+    this.orig.push(...ts);
+    this.emit('queue');
+  }
+
   jumpTo(posicion) {
     if (posicion < 0 || posicion >= this.q.length) return;
     this.pos = posicion;
